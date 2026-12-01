@@ -1,0 +1,63 @@
+[package]
+name = "godseon-snap"
+version = "0.1.0"
+description = "Cross-platform screenshot, annotation, OCR, QR and screen recording tool"
+authors = ["GodSeon"]
+license = "MIT"
+edition = "2024"
+
+[lib]
+name = "godseon_snap_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-drag = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sys-locale = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+xcap = "0.9"
+arboard = "3.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rqrr = "0.11"
+rxing = { version = "0.9", default-features = false, features = ["decoders", "qrcode", "multi_barcode_readers", "encoding_rs"] }
+rapidocr-core = { version = "0.3", default-features = false, features = ["download-binaries"] }
+cpal = "0.18"
+
+[dev-dependencies]
+qrcode = { version = "0.15", default-features = false, features = ["image"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSBitmapImageRep", "NSImage", "NSImageRep", "NSPasteboard", "objc2-core-graphics"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSIndexSet", "NSString"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+xcap = { version = "0.9", features = ["wgc"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3.7", features = ["wayland-data-control"] }
+
+# Keep dev builds responsive for Retina pixel loops (QR/OCR/capture) while avoiding arm64 incremental CGU link issues.
+[profile.dev]
+opt-level = 1
+incremental = false
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# No `panic = "abort"`: macOS wry catches Objective-C exceptions from WebKit across unwind boundaries.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true

@@ -1,0 +1,47 @@
+# GodseonSnap
+
+[한국어](README.md)
+
+Fast cross-platform screen capture, annotation editor, offline OCR (Korean & English), multi-QR code decoder, and screen recorder for macOS, Windows, and Linux (Ubuntu).
+
+## Features
+
+- **Still Capture**: Frozen-screen region capture (instant capture on drag release, pixel loupe with 4×–16× zoom, 1px arrow cursor nudge, `Shift` square lock, `C`/`Shift+C` pixel color copy), window capture (auto boundary detection & optional window shadow), current monitor or stitched multi-monitor capture, delayed timer (3s / 5s / 10s), recapture last region, open image from clipboard, and automatic copy to clipboard right after capture.
+- **Ribbon Toolbar Editor**: Arrow, line, rectangle, ellipse, freehand pen, highlighter (with live brush size guide), text (CJK fonts, outline, background), auto-incrementing step counters (`1, 2, 3`), pixelation mosaic, Gaussian blur, select/move/resize/delete, Undo/Redo, crop, resize, 90° rotation, and canvas expansion.
+- **Utilities & Offline Recognition**: Always-on-top pinned windows (drag to move, scroll to resize, `Shift+scroll` opacity, right-click menu), eyedropper color picker (HEX/RGB one-click copy), dedicated editor inspection panel with **bundled offline ONNX OCR** (Korean & English, full-image or dragged region extraction) and **multi / logo / dot / colored QR code decoder** (auto-detection after capture, `#1`/`#2` canvas markers, copy/open per match, copy all).
+- **Screen Recording**: Region, fullscreen, and single-window recording; **MP4 (H.264 and H.265/HEVC with automatic hardware encoder probe & `hvc1` tag), 2-pass palette-optimized GIF, and WebM** output; silent / system audio / microphone / mixed recording; outside-only recording border; blinking red tray/menu-bar icon while recording (solid orange when paused, click icon to stop, recording shortcut toggles pause); instant save with bottom-right completion toast (Open Folder / Copy Path).
+- **System Integration**: Tray/menu-bar resident mode (macOS `Cmd+Q` hides to background), customizable global shortcuts, native OS outbound drag-and-drop, PNG / JPEG / WebP export with filename templates (`{date}`, `{time}`, `{app}`, `{seq}`), Korean/English UI, launch at login, and GitHub update checks.
+
+## Downloads & Prerequisites
+
+Download from [Releases](../../releases).
+
+- **macOS (Apple Silicon)**: `GodseonSnap-<version>-macos-arm64.dmg` (`ad-hoc` signed, not notarized). Grant Screen Recording permission under System Settings → Privacy & Security.
+- **Windows 10 / 11 (x64)**: Per-user Inno Setup installer (`-windows-setup.exe`) and portable zip (`-windows-portable.zip`).
+- **Linux (Ubuntu 22.04 / 24.04)**: `.deb` and `.AppImage`. Full features on X11; Wayland uses `xdg-desktop-portal` fallback (Wayland's security model restricts app-level global shortcuts, arbitrary window coordinates, and always-on-top pinning).
+- **FFmpeg (only needed for screen recording)**: GodseonSnap does not bundle FFmpeg. Still capture, editing, OCR, and QR decoding work without FFmpeg; install FFmpeg via Homebrew (`brew install ffmpeg`), WinGet (`winget install --id Gyan.FFmpeg -e`), or APT (`sudo apt install ffmpeg`) for recording. macOS system audio recording requires a virtual loopback input device such as BlackHole 2ch.
+
+## Development
+
+```bash
+bash scripts/fetch-ocr-models.sh   # Fetch bundled OCR models if missing
+pnpm install
+pnpm run test:ts
+pnpm run test:rust
+pnpm run build
+pnpm run tauri dev
+```
+
+## Code signing policy
+
+Windows release files (`GodseonSnap.exe`, the installer and the uninstaller) are code-signed with a SignPath Foundation certificate.
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Only files that GitHub Actions builds from this repository's source are signed, and an approver approves each release's signing request by hand.
+- Committers and reviewers: [afy0817](https://github.com/afy0817)
+- Approvers: [afy0817](https://github.com/afy0817)
+- Privacy: GodseonSnap sends no screenshots, recordings, OCR text, or usage information over the network. At start it only asks GitHub whether there is a new version (you can turn that off) — [Privacy policy](PRIVACY.md).
+
+## License
+
+[MIT](LICENSE). Bundled PaddleOCR/RapidOCR ONNX models and Rust/npm dependencies (`rapidocr-core`, `xcap`, `cpal`, `ort`, `rxing`, `rqrr`, Tauri, React) are licensed under MIT / Apache-2.0 compatible licenses.

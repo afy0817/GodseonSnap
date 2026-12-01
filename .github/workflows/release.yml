@@ -1,0 +1,300 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check tag matches app version
+        if: runner.os == 'Linux'
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          PKG=$(node -p "require('./package.json').version")
+          CONF=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          CARGO=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -n 1)
+          echo "tag=$VERSION package.json=$PKG tauri.conf.json=$CONF Cargo.toml=$CARGO"
+          for v in "$PKG" "$CONF" "$CARGO"; do
+            if [ "$v" != "$VERSION" ]; then
+              echo "::error::Tag $TAG does not match version ($v)"
+              exit 1
+            fi
+          done
+
+      - name: Ubuntu build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libpipewire-0.3-dev libclang-dev
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Ensure bundled OCR models exist
+        run: |
+          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
+            bash scripts/fetch-ocr-models.sh
+          fi
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:ts
+      - run: pnpm run build
+      - run: pnpm run test:rust
+
+  macos:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+      - name: Ensure bundled OCR models exist
+        run: |
+          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
+            bash scripts/fetch-ocr-models.sh
+          fi
+      - run: pnpm install --frozen-lockfile
+      # ort-sys 2.0.0-rc.15 prebuilt binaries support Apple Silicon (aarch64-apple-darwin) only on macOS.
+      - name: Build Apple Silicon dmg
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: pnpm run tauri build --target aarch64-apple-darwin --bundles app,dmg
+      - name: Stage macOS artifact
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p release
+          DMG_SRC="$(ls src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
+          if [ ! -f "$DMG_SRC" ]; then
+            echo "::error::macOS DMG not found"
+            exit 1
+          fi
+          cp "$DMG_SRC" "release/GodseonSnap-${VERSION}-macos-arm64.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos
+          path: release/*.dmg
+          if-no-files-found: error
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+      - name: Ensure bundled OCR models exist
+        run: |
+          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
+            bash scripts/fetch-ocr-models.sh
+          fi
+      - name: Version and Inno Setup
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          NUMVER="${VERSION%%[!0-9.]*}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "NUMVER=$NUMVER" >> "$GITHUB_ENV"
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then choco install innosetup -y --no-progress; fi
+          echo "ISCC=$ISCC" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: Build GodseonSnap.exe and stage bundled resources
+        run: |
+          pnpm run tauri build --no-bundle
+          mkdir -p build/windows/resources/ocr release
+          cp src-tauri/target/release/godseon-snap.exe build/windows/GodseonSnap.exe
+          cp src-tauri/target/release/*.dll build/windows/ 2>/dev/null || true
+          cp LICENSE build/windows/LICENSE.txt
+          cp src-tauri/resources/ocr/* build/windows/resources/ocr/
+
+      - name: Prepare binaries for signing
+        if: env.SIGN == 'true'
+        run: |
+          mkdir -p build/sign1 build/uninst
+          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$ISCC" "/DAppVersion=$VERSION" "/DAppNumVersion=$NUMVER" /DSignUninstaller packaging/windows/GodseonSnap.iss > build/iscc-uninst.log 2>&1 || true
+          UNINST="$(ls build/uninst/uninst-*.e32 build/uninst/uninst-*.e64 2>/dev/null | head -1)"
+          if [ -z "$UNINST" ]; then cat build/iscc-uninst.log; exit 1; fi
+          echo "UNINST=$UNINST" >> "$GITHUB_ENV"
+          cp build/windows/GodseonSnap.exe build/sign1/GodseonSnap.exe
+          cp "$UNINST" build/sign1/uninstaller.exe
+      - name: Upload unsigned binaries
+        id: unsigned1
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-binaries
+          path: build/sign1/
+      - name: Sign binaries via SignPath
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'GodseonSnap' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: binaries
+          github-artifact-id: ${{ steps.unsigned1.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/signed1
+          parameters: |
+            version: "${{ env.NUMVER }}"
+      - name: Use signed binaries
+        if: env.SIGN == 'true'
+        run: |
+          cp build/signed1/GodseonSnap.exe build/windows/GodseonSnap.exe
+          cp build/signed1/uninstaller.exe "$UNINST"
+
+      - name: Build portable zip
+        run: |
+          (cd build/windows && 7z a -tzip -mx=7 "../../release/GodseonSnap-$VERSION-windows-portable.zip" . > /dev/null)
+
+      - name: Build Inno Setup installer
+        run: |
+          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$ISCC" "/DAppVersion=$VERSION" "/DAppNumVersion=$NUMVER" ${{ env.SIGN == 'true' && '/DSignUninstaller' || '' }} packaging/windows/GodseonSnap.iss
+
+      - name: Prepare installer for signing
+        if: env.SIGN == 'true'
+        run: mkdir -p build/sign2 && cp "release/GodseonSnap-$VERSION-windows-setup.exe" build/sign2/setup.exe
+      - name: Upload unsigned installer
+        id: unsigned2
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installer
+          path: build/sign2/
+      - name: Sign installer via SignPath
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'GodseonSnap' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned2.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/signed2
+          parameters: |
+            version: "${{ env.NUMVER }}"
+      - name: Use signed installer
+        if: env.SIGN == 'true'
+        run: cp build/signed2/setup.exe "release/GodseonSnap-$VERSION-windows-setup.exe"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: |
+            release/*.exe
+            release/*.zip
+          if-no-files-found: error
+
+  linux:
+    needs: test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ubuntu build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libpipewire-0.3-dev libclang-dev
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+      - name: Ensure bundled OCR models exist
+        run: |
+          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
+            bash scripts/fetch-ocr-models.sh
+          fi
+      - run: pnpm install --frozen-lockfile
+      - name: Build deb and AppImage (x64)
+        run: pnpm run tauri build --bundles deb,appimage
+      - name: Stage Linux artifacts
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p release
+          cp src-tauri/target/release/bundle/deb/*.deb "release/GodseonSnap-${VERSION}-linux-amd64.deb"
+          cp src-tauri/target/release/bundle/appimage/*.AppImage "release/GodseonSnap-${VERSION}-linux-amd64.AppImage"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux
+          path: |
+            release/*.deb
+            release/*.AppImage
+          if-no-files-found: error
+
+  release:
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          pattern: release-*
+          merge-multiple: true
+      - name: Render release notes
+        run: sed -e "s|__VERSION__|${GITHUB_REF_NAME#v}|g" -e "s|__REPO__|${GITHUB_REPOSITORY}|g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: GodseonSnap ${{ github.ref_name }}
+          body_path: ${{ runner.temp }}/notes.md
+          files: release/*
+          fail_on_unmatched_files: true
+          make_latest: true
