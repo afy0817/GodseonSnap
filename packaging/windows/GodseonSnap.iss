@@ -3,7 +3,7 @@
 ; Bundles offline PaddleOCR ONNX models under {app}\resources\ocr. FFmpeg is not bundled.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.3"
+  #define AppVersion "0.1.4"
 #endif
 #ifndef AppNumVersion
   #define AppNumVersion AppVersion

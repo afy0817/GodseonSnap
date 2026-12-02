@@ -3,19 +3,19 @@
 
 ### 변경 사항 · What's New
 
-- **캡처 후 동작 체크 옵션 추가 (클립보드에 복사 · 편집창 띄우기)**
-  - 설정 화면 `캡처 기본값` 섹션에 **클립보드에 복사**, **편집창 띄우기** 체크박스 2개를 추가(기본값 둘 다 켜짐)
-  - 영역 · 창 · 전체 화면 · 직전 영역 재캡처 · 지연 캡처 완료 시 두 설정에 따라 클립보드 복사 및 편집창 포커스를 각각 분기
-  - **편집창 띄우기**를 꺼두면 오버레이만 닫고 앱은 종료되지 않은 채 트레이 백그라운드에 상주 유지(나중에 트레이에서 창을 열면 방금 찍은 이미지가 로드된 상태로 표시)
-  - 클립보드에서 이미지 열기 동작은 재복사하지 않고 항상 편집창을 표시
+- **macOS 네이티브 풀스크린(`⌃⌘F` Space) 캡처 버그 수정**
+  - 캡처 오버레이(`overlay-*`)와 플로팅 창(`countdown`, `record-border`, `record-toast`, `pin-*`)에 `CanJoinAllSpaces | FullScreenAuxiliary | Auxiliary`와 적절한 윈도우 레벨(`NSScreenSaverWindowLevel` · `NSPopUpMenuWindowLevel` · `NSFloatingWindowLevel`)을 적용해 다른 앱의 풀스크린 Space 위에서도 바로 표시되도록 수정
+  - 백그라운드 숨김 및 캡처 · 지연 캡처 · 녹화 시작 시 `ActivationPolicy::Accessory`로 전환하고 편집창 표시 시 `Regular`로 복구하며, 편집창을 띄우지 않고 캡처 완료·취소 시 직전 풀스크린 앱으로 포커스를 되돌리도록 수정
+  - GodseonSnap 편집창 자체가 풀스크린 상태일 때 캡처 시작 · 트레이 숨김 시 먼저 풀스크린을 안전하게 해제한 뒤 숨기도록 수정
+  - 멀티 모니터 환경에서 커서가 위치한 모니터의 오버레이 창을 우선 포커스하도록 개선
 
-- **Configurable post-capture actions (Copy to clipboard & Open editor window)**
-  - Added **Copy to clipboard** and **Open editor window** checkboxes under **Capture Defaults** in Settings (both enabled by default)
-  - Applies both options after region, window, fullscreen, last-region recapture, and delayed captures
-  - When **Open editor window** is unchecked, the overlay closes while the app stays running in the background tray (opening the window later displays the latest captured image)
-  - Loading an image from the clipboard always opens the editor without re-copying
+- **Fix macOS native full-screen (`⌃⌘F` Space) capture**
+  - Configured capture overlays (`overlay-*`) and floating windows (`countdown`, `record-border`, `record-toast`, `pin-*`) with `CanJoinAllSpaces | FullScreenAuxiliary | Auxiliary` and elevated window levels (`NSScreenSaverWindowLevel`, `NSPopUpMenuWindowLevel`, `NSFloatingWindowLevel`) so they appear directly over full-screen app Spaces
+  - Switched `NSApplication` activation policy dynamically to `Accessory` while hidden or capturing/recording and back to `Regular` when opening the editor, returning focus to the previous full-screen app when closing overlays without opening the editor
+  - Exited native full-screen safely before hiding the GodseonSnap main window when starting a capture or hiding to the tray
+  - Focused the capture overlay on the monitor containing the cursor first in multi-monitor setups
 
-**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.2...v__VERSION__
+**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.3...v__VERSION__
 
 ### 설치 파일 · Downloads
 
