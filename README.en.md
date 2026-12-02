@@ -10,7 +10,23 @@ Fast cross-platform screen capture, annotation editor, offline OCR (Korean & Eng
 - **Ribbon Toolbar Editor**: Arrow, line, rectangle, ellipse, freehand pen, highlighter (with live brush size guide), text (CJK fonts, outline, background), auto-incrementing step counters (`1, 2, 3`), pixelation mosaic, Gaussian blur, select/move/resize/delete, Undo/Redo, crop, resize, 90° rotation, and canvas expansion.
 - **Utilities & Offline Recognition**: Always-on-top pinned windows (drag to move, scroll to resize, `Shift+scroll` opacity, right-click menu), eyedropper color picker (HEX/RGB one-click copy), dedicated editor inspection panel with **bundled offline ONNX OCR** (Korean & English, full-image or dragged region extraction) and **multi / logo / dot / colored QR code decoder** (auto-detection after capture, `#1`/`#2` canvas markers, copy/open per match, copy all).
 - **Screen Recording**: Region, fullscreen, and single-window recording; **MP4 (H.264 and H.265/HEVC with automatic hardware encoder probe & `hvc1` tag), 2-pass palette-optimized GIF, and WebM** output; silent / system audio / microphone / mixed recording; outside-only recording border; blinking red tray/menu-bar icon while recording (solid orange when paused, click icon to stop, recording shortcut toggles pause); instant save with bottom-right completion toast (Open Folder / Copy Path).
-- **System Integration**: Tray/menu-bar resident mode (macOS `Cmd+Q` hides to background), customizable global shortcuts, native OS outbound drag-and-drop, PNG / JPEG / WebP export with filename templates (`{date}`, `{time}`, `{app}`, `{seq}`), Korean/English UI, launch at login, and GitHub update checks.
+- **System Integration**: Tray/menu-bar resident mode (macOS `Cmd+Q` hides to background), customizable global shortcuts, URL scheme (`godseonsnap://`), native OS outbound drag-and-drop, PNG / JPEG / WebP export with filename templates (`{date}`, `{time}`, `{app}`, `{seq}`), Korean/English UI, launch at login, and GitHub update checks.
+
+## URL Scheme
+
+Trigger capture and recording actions from Raycast, Alfred, Shortcuts, or scripts using `godseonsnap://` URLs.
+
+| URL | Action |
+|---|---|
+| `godseonsnap://open`, `godseonsnap://settings` | Focus main window or open Settings |
+| `godseonsnap://capture/region` | Region capture |
+| `godseonsnap://capture/window` | Window capture |
+| `godseonsnap://capture/fullscreen` (`?scope=all`) | Current monitor (or all monitors) capture |
+| `godseonsnap://capture/last-region` | Recapture last region |
+| `godseonsnap://capture/delay?seconds=3&target=region` | Delayed capture (`seconds=3\|5\|10`, `target=region\|window\|current\|all`) |
+| `godseonsnap://clipboard` | Open clipboard image |
+| `godseonsnap://record/region`, `fullscreen`, `window` | Start region / fullscreen / window recording |
+| `godseonsnap://record/pause`, `stop` | Pause/resume or stop and save recording |
 
 ## Downloads & Prerequisites
 

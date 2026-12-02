@@ -438,6 +438,35 @@ button.danger-btn:hover:not(:disabled) {
   color: #fcd34d;
 }
 
+.permission-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.permission-banner-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 5px;
+}
+
+.warning-action-btn {
+  height: 23px;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1c1917;
+  background: #f59e0b;
+  border: 1px solid #fbbf24;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.warning-action-btn:hover {
+  background: #fbbf24;
+}
+
 .banner.info {
   background: rgba(59, 130, 246, 0.12);
   border-bottom-color: rgba(59, 130, 246, 0.25);

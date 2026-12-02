@@ -1,5 +1,6 @@
 mod audio;
 mod capture;
+mod deep_link;
 mod export;
 mod ffmpeg;
 mod ocr;
@@ -33,7 +34,9 @@ use settings::{
     load_settings, normalize_delay_seconds, normalize_settings, save_settings, CloseBehavior,
     LanguagePreference, SavedRegion, Settings,
 };
+use deep_link::{has_deep_link_arg, parse_deep_link, DeepLinkAction};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartExt};
+use tauri_plugin_deep_link::DeepLinkExt;
 use shortcuts::{should_trigger, ShortcutAction, ShortcutRegistry, ShortcutStatus};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -849,6 +852,70 @@ fn is_korean_effective(pref: LanguagePreference, locale: &str) -> bool {
     }
 }
 
+fn dispatch_deep_link_url(app: &AppHandle, raw_url: &str) {
+    let default_delay = app.state::<AppSettingsState>().get().delay_seconds;
+    let action = match parse_deep_link(raw_url, default_delay) {
+        Ok(action) => action,
+        Err(err) => {
+            emit_capture_error(app, &err);
+            return;
+        }
+    };
+
+    match action {
+        DeepLinkAction::Open => {
+            focus_main_window(app);
+            return;
+        }
+        DeepLinkAction::OpenSettings => {
+            focus_main_window(app);
+            let _ = app.emit("open-settings", ());
+            return;
+        }
+        _ => {}
+    }
+
+    let app_handle = app.clone();
+    thread::spawn(move || {
+        let result = match action {
+            DeepLinkAction::CaptureRegion => {
+                begin_overlay_capture_impl(&app_handle, OverlayMode::Region)
+            }
+            DeepLinkAction::CaptureWindow => {
+                begin_overlay_capture_impl(&app_handle, OverlayMode::Window)
+            }
+            DeepLinkAction::CaptureFullscreen(scope) => {
+                capture_fullscreen_impl(&app_handle, scope).map(|_| ())
+            }
+            DeepLinkAction::RecaptureLastRegion => {
+                recapture_last_region_impl(&app_handle).map(|_| ())
+            }
+            DeepLinkAction::DelayedCapture { seconds, target } => {
+                start_delayed_capture_impl(&app_handle, seconds, target)
+            }
+            DeepLinkAction::LoadClipboard => load_clipboard_image_impl(&app_handle).map(|_| ()),
+            DeepLinkAction::RecordRegion => {
+                begin_overlay_capture_impl(&app_handle, OverlayMode::RecordRegion)
+            }
+            DeepLinkAction::RecordFullscreen => start_recording_impl(
+                &app_handle,
+                RecordingTarget::Fullscreen { monitor_id: None },
+                None,
+            )
+            .map(|_| ()),
+            DeepLinkAction::RecordWindow => {
+                begin_overlay_capture_impl(&app_handle, OverlayMode::RecordWindow)
+            }
+            DeepLinkAction::RecordTogglePause => toggle_recording_pause_impl(&app_handle),
+            DeepLinkAction::RecordStop => finish_recording_impl(&app_handle).map(|_| ()),
+            DeepLinkAction::Open | DeepLinkAction::OpenSettings => Ok(()),
+        };
+        if let Err(err) = result {
+            emit_capture_error(&app_handle, &err);
+        }
+    });
+}
+
 #[tauri::command]
 fn app_info(app: AppHandle) -> AppInfo {
     let package = app.package_info();
@@ -860,6 +927,16 @@ fn app_info(app: AppHandle) -> AppInfo {
         screen_capture_permission: has_screen_capture_permission(),
         system_locale: sys_locale::get_locale().unwrap_or_else(|| "en".to_string()),
     }
+}
+
+#[tauri::command]
+fn check_screen_capture_permission() -> bool {
+    has_screen_capture_permission()
+}
+
+#[tauri::command]
+fn request_screen_capture_permission(open_settings: Option<bool>) -> bool {
+    capture::request_screen_capture_permission(open_settings.unwrap_or(true))
 }
 
 #[tauri::command]
@@ -1989,9 +2066,12 @@ pub fn run() {
         .manage(PinState::default())
         .manage(OcrEngineState::default())
         .manage(RecordingState::default())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            focus_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !has_deep_link_arg(&args) {
+                focus_main_window(app);
+            }
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
@@ -2062,10 +2142,29 @@ pub fn run() {
 
             let shortcut_registry = app.state::<ShortcutRegistry>();
             shortcut_registry.apply(app.handle(), &shortcuts_config, detect_display_server());
+
+            #[cfg(target_os = "macos")]
+            if !has_screen_capture_permission() {
+                let _ = capture::request_screen_capture_permission(false);
+            }
+
+            let deep_link_app = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    dispatch_deep_link_url(&deep_link_app, url.as_str());
+                }
+            });
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for url in urls {
+                    dispatch_deep_link_url(app.handle(), url.as_str());
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            check_screen_capture_permission,
+            request_screen_capture_permission,
             get_settings,
             update_settings,
             get_autostart_enabled,

@@ -246,13 +246,50 @@ function MainShell() {
       setStatusMessage(t.banners.recordingSaved(event.payload.path));
     });
 
+    const unlistenOpenSettings = listen("open-settings", () => {
+      setSettingsOpen(true);
+    });
+
     return () => {
       void unlistenReady.then((unlisten) => unlisten());
       void unlistenCleared.then((unlisten) => unlisten());
       void unlistenError.then((unlisten) => unlisten());
       void unlistenRecFinished.then((unlisten) => unlisten());
+      void unlistenOpenSettings.then((unlisten) => unlisten());
     };
   }, [loadLatestImage, t]);
+
+  useEffect(() => {
+    if (info?.os !== "macos" || info.screenCapturePermission) return;
+
+    const refreshPermission = () => {
+      void invoke<boolean>("check_screen_capture_permission")
+        .then((granted) => {
+          if (granted) {
+            setInfo((prev) => (prev ? { ...prev, screenCapturePermission: true } : prev));
+          }
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener("focus", refreshPermission);
+    return () => {
+      window.removeEventListener("focus", refreshPermission);
+    };
+  }, [info?.os, info?.screenCapturePermission]);
+
+  const handleRequestScreenCapturePermission = async () => {
+    try {
+      const granted = await invoke<boolean>("request_screen_capture_permission", {
+        openSettings: true,
+      });
+      if (granted) {
+        setInfo((prev) => (prev ? { ...prev, screenCapturePermission: true } : prev));
+      }
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const runAction = async (fn: () => Promise<unknown>, successText?: string) => {
     setErrorMessage(null);
@@ -395,7 +432,18 @@ function MainShell() {
       </header>
 
       {info && info.os === "macos" && !info.screenCapturePermission && (
-        <div className="banner warning">{t.banners.macosPermission}</div>
+        <div className="banner warning permission-banner">
+          <span>{t.banners.macosPermission}</span>
+          <div className="permission-banner-actions">
+            <button
+              type="button"
+              className="warning-action-btn"
+              onClick={() => void handleRequestScreenCapturePermission()}
+            >
+              {t.banners.requestPermission}
+            </button>
+          </div>
+        </div>
       )}
 
       {info && info.displayServer === "wayland" && (

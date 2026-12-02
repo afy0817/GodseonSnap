@@ -245,6 +245,25 @@ pub fn has_screen_capture_permission() -> bool {
     true
 }
 
+#[cfg(target_os = "macos")]
+pub fn request_screen_capture_permission(open_settings_if_denied: bool) -> bool {
+    unsafe extern "C" {
+        fn CGRequestScreenCaptureAccess() -> bool;
+    }
+    let granted = unsafe { CGRequestScreenCaptureAccess() };
+    if !granted && open_settings_if_denied {
+        let _ = std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            .spawn();
+    }
+    granted
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn request_screen_capture_permission(_open_settings_if_denied: bool) -> bool {
+    true
+}
+
 #[derive(Debug, Clone)]
 struct RawMonitorBounds {
     id: u32,

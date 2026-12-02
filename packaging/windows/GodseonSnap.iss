@@ -62,6 +62,12 @@ Source: "..\..\build\windows\resources\ocr\*"; DestDir: "{app}\resources\ocr"; F
 [Icons]
 Name: "{userprograms}\GodseonSnap"; Filename: "{app}\GodseonSnap.exe"
 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\godseonsnap"; ValueType: string; ValueName: ""; ValueData: "URL:GodseonSnap Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\godseonsnap"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\godseonsnap\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonSnap.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\godseonsnap\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\GodseonSnap.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\GodseonSnap.exe"; Description: "{cm:LaunchProgram,GodseonSnap}"; Flags: nowait postinstall skipifsilent
 

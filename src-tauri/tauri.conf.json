@@ -29,6 +29,13 @@
       }
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["godseonsnap"]
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

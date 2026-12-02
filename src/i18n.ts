@@ -38,6 +38,7 @@ export interface UiMessages {
   };
   banners: {
     macosPermission: string;
+    requestPermission: string;
     waylandNotice: string;
     emptyHint: string;
     unassigned: string;
@@ -337,7 +338,8 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
     },
     banners: {
       macosPermission:
-        "macOS 화면 기록 권한이 아직 허용되지 않았어요. 시스템 설정 → 개인정보 보호 및 보안 → 화면 및 시스템 오디오 녹음에서 GodseonSnap을 허용한 뒤 다시 실행해 주세요.",
+        "macOS 화면 기록 권한이 아직 허용되지 않았어요. 권한 요청 버튼을 눌러 시스템 설정에서 GodseonSnap을 허용해 주세요.",
+      requestPermission: "권한 요청",
       waylandNotice:
         "Wayland 세션에서는 보안 모델상 앱 전역 단축키와 임의 창 좌표 감지가 제한되며, 캡처는 xdg-desktop-portal 폴백으로 동작해요.",
       emptyHint: "캡처·녹화 모드를 선택하거나 글로벌 단축키를 눌러 시작해 주세요.",
@@ -639,7 +641,8 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
     },
     banners: {
       macosPermission:
-        "macOS Screen Recording permission is not granted yet. Enable GodseonSnap under System Settings → Privacy & Security → Screen & System Audio Recording, then relaunch.",
+        "macOS Screen Recording permission is not granted yet. Click Request Permission to allow GodseonSnap in System Settings.",
+      requestPermission: "Request Permission",
       waylandNotice:
         "Wayland restricts app-level global shortcuts and arbitrary window coordinates; capture uses xdg-desktop-portal fallback.",
       emptyHint: "Pick a capture or recording mode, or press a global shortcut to begin.",
