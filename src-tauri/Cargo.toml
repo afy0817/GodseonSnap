@@ -1,6 +1,6 @@
 [package]
 name = "godseon-snap"
-version = "0.1.6"
+version = "0.1.7"
 description = "Cross-platform screenshot, annotation, OCR, QR and screen recording tool"
 authors = ["GodSeon"]
 license = "MIT"
