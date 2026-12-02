@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, '[release] ')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ubuntu build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2t64 libasound2-dev libpipewire-0.3-dev libclang-dev libgbm-dev libdrm-dev libegl-dev libwayland-dev libxcb1-dev libxrandr-dev libdbus-1-dev
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          shared-key: "release-v1"
+          add-job-id-key: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Ensure bundled OCR models exist
+        run: |
+          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
+            bash scripts/fetch-ocr-models.sh
+          fi
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:ts
+      - run: pnpm run build
+      - name: Run Rust release tests (macOS)
+        if: runner.os == 'macOS'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --target aarch64-apple-darwin
+      - name: Run Rust release tests (Windows / Linux)
+        if: runner.os != 'macOS'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release

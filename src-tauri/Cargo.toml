@@ -58,7 +58,7 @@ opt-level = 3
 
 # No `panic = "abort"`: macOS wry catches Objective-C exceptions from WebKit across unwind boundaries.
 [profile.release]
-codegen-units = 1
-lto = true
+codegen-units = 4
+lto = "thin"
 opt-level = 3
 strip = true
