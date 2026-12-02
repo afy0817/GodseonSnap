@@ -3,17 +3,21 @@
 
 ### 변경 사항 · What's New
 
-- **설정 상단 일반 섹션 정리 및 안내 문구 명확화**
-  - 라벨 없이 노출되던 `트레이로 최소화 | 즉시 종료` 옵션을 제거하고, 메인 창 닫기 시 항상 트레이·메뉴바로 숨기도록 고정(완전 종료는 트레이 메뉴 `종료` · macOS `Cmd+Option+Q`)
-  - 하단 `캡처 기본값`의 `캡처 후 동작`과 겹쳐 보이던 `복사 후 편집 창 자동 닫기` 옵션을 제거
-  - `일반` 섹션에 `로그인 시 자동 실행` 즉시 적용 안내와 창 닫기 시 트레이·메뉴바 상주 및 완전 종료 안내 문구 추가(구버전 `settings.json` 호환 유지)
+- **상단 알림 플로팅 토스트 전환**
+  - 설정 저장 · 복사 · 캡처 완료 · 에러 · 새 버전 알림 · macOS 화면 기록 권한 경고 · Wayland 안내를 앱 화면 크기를 밀지 않는 상단 플로팅 토스트로 변경
+  - 상태 토스트는 4초 후 자동 닫힘(마우스 호버 시 일시정지, 같은 메시지 연속 발생 시 타이머 초기화)과 닫기 버튼 제공
 
-- **Simplify General settings & clarify option descriptions**
-  - Removed the unlabeled **Minimize to tray / Quit immediately** toggle so closing the main window always hides to the tray/menu bar (use the tray menu or `Cmd+Option+Q` on macOS to quit completely)
-  - Removed the redundant **Hide editor window after copying** option that overlapped with **After capture** settings
-  - Added clear hints under **General** explaining immediate login-autostart updates and tray/menu-bar residency (preserves compatibility with existing `settings.json`)
+- **로그인 자동 실행 시 백그라운드 시작**
+  - OS 로그인 시 자동 실행으로 시작할 때(`--background`) 메인 창과 macOS Dock 아이콘 없이 트레이·메뉴바에서 조용히 시작하도록 변경(직접 앱 실행 시에는 메인 창 바로 표시)
+  - 기존 버전에서 이미 `로그인 시 자동 실행`을 켜둔 경우에도 앱 시작 시 `--background` 인자를 자동 반영
 
-**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.4...v__VERSION__
+- **Floating toast notifications & background login autostart**
+  - Converted top notifications (settings saved, capture/copy status, errors, update alerts, macOS Screen Recording permission warning, and Wayland notice) into floating overlay toasts so window layout size never shifts
+  - Status toasts auto-dismiss after 4 seconds (pausing on hover, resetting on repeated messages) with a manual close button
+  - Launch at login now passes `--background` so GodseonSnap starts silently in the tray/menu bar without showing the main window or macOS Dock icon (direct manual launches still open the main window)
+  - Automatically syncs existing autostart entries from previous versions to include `--background`
+
+**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.5...v__VERSION__
 
 ### 설치 파일 · Downloads
 
