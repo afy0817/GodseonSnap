@@ -106,7 +106,7 @@
 - **글로벌 단축키**: 영역 캡처, 창 캡처, 전체 캡처, 지연 캡처, 직전 영역 재캡처, 영역 녹화(/일시정지), 전체 녹화(/일시정지), 창 녹화(/일시정지), 녹화 정지 단축키 커스터마이징
 - **URL 스킴 (`godseonsnap://`)**: Raycast · Alfred · 단축어 · 스크립트에서 `capture/*`, `record/*`, `clipboard`, `open`, `settings` 액션 호출 (`tauri-plugin-deep-link` + 단일 인스턴스 전달 + Windows Inno Setup 레지스트리 등록)
 - **macOS 화면 기록 권한 자동 요청**: 앱 시작 시 미허용 상태면 `CGRequestScreenCaptureAccess` 자동 호출, 상단 경고 배너의 `권한 요청` 버튼으로 재요청 및 시스템 설정(`Privacy_ScreenCapture`) 바로 열기, 창 포커스 시 권한 자동 재확인
-- **트레이 / 메뉴바 상주**: 백그라운드 상주(창 닫기 및 macOS `Cmd+Q` 시 트레이/메뉴바 숨김 고정, 완전 종료는 트레이 `종료` · `Cmd+Option+Q`), 로그인 시 자동 실행
+- **트레이 / 메뉴바 상주**: 백그라운드 상주(창 닫기 및 macOS `Cmd+Q` 시 트레이/메뉴바 숨김 고정, 완전 종료는 트레이 `종료` · `Cmd+Option+Q`), 로그인 시 백그라운드 자동 실행(`--background`, 직접 실행 시 메인 창 표시), 상단 알림(설정 저장 · 새 버전 · 에러 · macOS 권한 · Wayland)은 화면 크기를 밀지 않는 앱 위 플로팅 토스트로 표시
 
 ### 2-6. `Godseon*` 형제 앱 공통 규격
 

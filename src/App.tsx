@@ -10,6 +10,7 @@ import {
   AllMonitorsIcon,
   BrandMarkIcon,
   ClipboardIcon,
+  CloseIcon,
   HomeIcon,
   MonitorIcon,
   RecordDotIcon,
@@ -114,6 +115,13 @@ export default function App() {
   return <MainShell />;
 }
 
+const STATUS_TOAST_DURATION_MS = 4000;
+
+interface StatusToastState {
+  id: number;
+  text: string;
+}
+
 function MainShell() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -123,16 +131,40 @@ function MainShell() {
   const [audioDevices, setAudioDevices] = useState<AudioInputDevice[]>([]);
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckState>({ state: "idle" });
   const [updateNoticeDismissed, setUpdateNoticeDismissed] = useState(false);
+  const [permissionNoticeDismissed, setPermissionNoticeDismissed] = useState(false);
+  const [waylandNoticeDismissed, setWaylandNoticeDismissed] = useState(false);
   const [captureMeta, setCaptureMeta] = useState<CaptureMetadata | null>(null);
   const [captureBuffer, setCaptureBuffer] = useState<ArrayBuffer | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [delaySeconds, setDelaySeconds] = useState<number>(3);
   const [delayTarget, setDelayTarget] = useState<DelayedTarget>("region");
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<StatusToastState | null>(null);
+  const [statusToastHovered, setStatusToastHovered] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const checkingUpdateRef = useRef(false);
+  const statusToastSeqRef = useRef(0);
+
+  const showStatusToast = useCallback((text: string) => {
+    statusToastSeqRef.current += 1;
+    setStatusToast({ id: statusToastSeqRef.current, text });
+  }, []);
+
+  const clearStatusToast = useCallback(() => {
+    setStatusToast(null);
+    setStatusToastHovered(false);
+  }, []);
+
+  useEffect(() => {
+    if (!statusToast || statusToastHovered) return;
+    const timer = window.setTimeout(() => {
+      setStatusToast((current) => (current?.id === statusToast.id ? null : current));
+    }, STATUS_TOAST_DURATION_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [statusToast, statusToastHovered]);
 
   const locale = useMemo(
     () => resolveLocale(settings?.language ?? "auto", info?.systemLocale ?? navigator.language),
@@ -227,7 +259,7 @@ function MainShell() {
       void loadLatestImage(event.payload);
       void invoke<Settings>("get_settings").then((latestSettings) => {
         setSettings(latestSettings);
-        setStatusMessage(
+        showStatusToast(
           event.payload.mode === "clipboard"
             ? t.banners.clipboardLoaded(event.payload.width, event.payload.height)
             : t.banners.captureDone(
@@ -249,7 +281,7 @@ function MainShell() {
     });
 
     const unlistenRecFinished = listen<RecordingFinishedPayload>("recording-finished", (event) => {
-      setStatusMessage(t.banners.recordingSaved(event.payload.path));
+      showStatusToast(t.banners.recordingSaved(event.payload.path));
     });
 
     const unlistenOpenSettings = listen("open-settings", () => {
@@ -257,6 +289,7 @@ function MainShell() {
     });
 
     const unlistenPermissionMissing = listen("screen-capture-permission-missing", () => {
+      setPermissionNoticeDismissed(false);
       setInfo((prev) => (prev ? { ...prev, screenCapturePermission: false } : prev));
     });
 
@@ -268,7 +301,7 @@ function MainShell() {
       void unlistenOpenSettings.then((unlisten) => unlisten());
       void unlistenPermissionMissing.then((unlisten) => unlisten());
     };
-  }, [loadLatestImage, t]);
+  }, [loadLatestImage, showStatusToast, t]);
 
   useEffect(() => {
     if (info?.os !== "macos" || info.screenCapturePermission) return;
@@ -304,11 +337,11 @@ function MainShell() {
 
   const runAction = async (fn: () => Promise<unknown>, successText?: string) => {
     setErrorMessage(null);
-    setStatusMessage(null);
+    clearStatusToast();
     try {
       await fn();
       if (successText) {
-        setStatusMessage(successText);
+        showStatusToast(successText);
       }
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
@@ -329,7 +362,7 @@ function MainShell() {
         result.settings.language,
         info?.systemLocale ?? navigator.language,
       );
-      setStatusMessage(MESSAGES[nextLocale].banners.settingsSaved);
+      showStatusToast(MESSAGES[nextLocale].banners.settingsSaved);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -353,13 +386,13 @@ function MainShell() {
 
   const handleEditorNotify = useCallback((msg: string) => {
     setErrorMessage(null);
-    setStatusMessage(msg);
-  }, []);
+    showStatusToast(msg);
+  }, [showStatusToast]);
 
   const handleEditorError = useCallback((err: string) => {
-    setStatusMessage(null);
+    clearStatusToast();
     setErrorMessage(err);
-  }, []);
+  }, [clearStatusToast]);
 
   const pendingUpdate = info
     ? pendingUpdateRelease(updateCheck, info.version, settings?.skippedUpdateVersion ?? null)
@@ -414,7 +447,7 @@ function MainShell() {
                 onClick={() => {
                   setCaptureMeta(null);
                   setCaptureBuffer(null);
-                  setStatusMessage(null);
+                  clearStatusToast();
                 }}
               >
                 <HomeIcon size={13} />
@@ -441,65 +474,6 @@ function MainShell() {
           </button>
         </div>
       </header>
-
-      {info && info.os === "macos" && !info.screenCapturePermission && (
-        <div className="banner warning permission-banner">
-          <span>{t.banners.macosPermission}</span>
-          <div className="permission-banner-actions">
-            <button
-              type="button"
-              className="warning-action-btn"
-              onClick={() => void handleRequestScreenCapturePermission()}
-            >
-              {t.banners.requestPermission}
-            </button>
-            <button
-              type="button"
-              className="warning-action-btn secondary"
-              onClick={() => void invoke("relaunch_app")}
-            >
-              {t.banners.restartApp}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {info && info.displayServer === "wayland" && (
-        <div className="banner info">{t.banners.waylandNotice}</div>
-      )}
-
-      {pendingUpdate && !updateNoticeDismissed && (
-        <div className="banner update-banner">
-          <span>{t.settings.updateAvailable(pendingUpdate.version)}</span>
-          <div className="update-banner-actions">
-            <button
-              type="button"
-              className="primary"
-              onClick={() => void openUrl(downloadUrlForOs(pendingUpdate, info?.os))}
-            >
-              {t.settings.download}
-            </button>
-            <button type="button" onClick={() => void openUrl(pendingUpdate.page)}>
-              {t.settings.releaseNotes}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void handleSkipUpdateVersion(pendingUpdate.version);
-                setUpdateNoticeDismissed(true);
-              }}
-            >
-              {t.settings.skipVersion}
-            </button>
-            <button type="button" onClick={() => setUpdateNoticeDismissed(true)}>
-              {t.settings.close}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {errorMessage && <div className="banner error">{errorMessage}</div>}
-      {statusMessage && <div className="banner status">{statusMessage}</div>}
 
       <div className="workspace">
         <section className="canvas-stage">
@@ -726,6 +700,121 @@ function MainShell() {
             onSave={handleSaveSettings}
             onClose={() => setSettingsOpen(false)}
           />
+        )}
+      </div>
+
+      <div className="app-toast-stack" role="region" aria-live="polite">
+        {info && info.os === "macos" && !info.screenCapturePermission && !permissionNoticeDismissed && (
+          <div className="app-toast warning" role="alert">
+            <span className="app-toast-body">{t.banners.macosPermission}</span>
+            <div className="app-toast-actions">
+              <button
+                type="button"
+                className="warning-action-btn"
+                onClick={() => void handleRequestScreenCapturePermission()}
+              >
+                {t.banners.requestPermission}
+              </button>
+              <button
+                type="button"
+                className="warning-action-btn secondary"
+                onClick={() => void invoke("relaunch_app")}
+              >
+                {t.banners.restartApp}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="app-toast-close"
+              aria-label={t.toast.close}
+              onClick={() => setPermissionNoticeDismissed(true)}
+            >
+              <CloseIcon size={12} />
+            </button>
+          </div>
+        )}
+
+        {info && info.displayServer === "wayland" && !waylandNoticeDismissed && (
+          <div className="app-toast info" role="status">
+            <span className="app-toast-body">{t.banners.waylandNotice}</span>
+            <button
+              type="button"
+              className="app-toast-close"
+              aria-label={t.toast.close}
+              onClick={() => setWaylandNoticeDismissed(true)}
+            >
+              <CloseIcon size={12} />
+            </button>
+          </div>
+        )}
+
+        {pendingUpdate && !updateNoticeDismissed && (
+          <div className="app-toast update" role="status">
+            <span className="app-toast-body">{t.settings.updateAvailable(pendingUpdate.version)}</span>
+            <div className="app-toast-actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void openUrl(downloadUrlForOs(pendingUpdate, info?.os))}
+              >
+                {t.settings.download}
+              </button>
+              <button type="button" onClick={() => void openUrl(pendingUpdate.page)}>
+                {t.settings.releaseNotes}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleSkipUpdateVersion(pendingUpdate.version);
+                  setUpdateNoticeDismissed(true);
+                }}
+              >
+                {t.settings.skipVersion}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="app-toast-close"
+              aria-label={t.settings.close}
+              onClick={() => setUpdateNoticeDismissed(true)}
+            >
+              <CloseIcon size={12} />
+            </button>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div className="app-toast error" role="alert">
+            <span className="app-toast-body">{errorMessage}</span>
+            <button
+              type="button"
+              className="app-toast-close"
+              aria-label={t.toast.close}
+              onClick={() => setErrorMessage(null)}
+            >
+              <CloseIcon size={12} />
+            </button>
+          </div>
+        )}
+
+        {statusToast && (
+          <div
+            key={statusToast.id}
+            className="app-toast status"
+            role="status"
+            onMouseEnter={() => setStatusToastHovered(true)}
+            onMouseLeave={() => setStatusToastHovered(false)}
+          >
+            <span className="app-toast-body">{statusToast.text}</span>
+            <button
+              type="button"
+              className="app-toast-close"
+              aria-label={t.toast.close}
+              onClick={clearStatusToast}
+            >
+              <CloseIcon size={12} />
+            </button>
+          </div>
         )}
       </div>
     </div>

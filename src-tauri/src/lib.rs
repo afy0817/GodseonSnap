@@ -2372,6 +2372,71 @@ fn setup_tray(app: &tauri::App, ko: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+const BACKGROUND_LAUNCH_ARG: &str = "--background";
+
+fn has_background_launch_arg(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == BACKGROUND_LAUNCH_ARG)
+}
+
+fn should_show_main_window_on_start(args: &[String], has_startup_deep_links: bool) -> bool {
+    !has_background_launch_arg(args) && !has_startup_deep_links
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+fn autostart_entry_needs_background_arg(content: &str) -> bool {
+    !content.contains(BACKGROUND_LAUNCH_ARG)
+}
+
+fn sync_autostart_background_arg(app: &AppHandle) {
+    if !app.autolaunch().is_enabled().unwrap_or(false) {
+        return;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(home_dir) = app.path().home_dir() else {
+            return;
+        };
+        let plist_path = home_dir
+            .join("Library")
+            .join("LaunchAgents")
+            .join(format!("{}.plist", app.package_info().name));
+        let needs_sync = std::fs::read_to_string(&plist_path)
+            .map(|content| autostart_entry_needs_background_arg(&content))
+            .unwrap_or(false);
+        if needs_sync && let Err(err) = app.autolaunch().enable() {
+            eprintln!("Failed to sync macOS autostart background arg: {err}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let config_dir = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|val| !val.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| app.path().home_dir().ok().map(|home| home.join(".config")));
+        let Some(config_dir) = config_dir else {
+            return;
+        };
+        let desktop_path = config_dir
+            .join("autostart")
+            .join(format!("{}.desktop", app.package_info().name));
+        let needs_sync = std::fs::read_to_string(&desktop_path)
+            .map(|content| autostart_entry_needs_background_arg(&content))
+            .unwrap_or(false);
+        if needs_sync && let Err(err) = app.autolaunch().enable() {
+            eprintln!("Failed to sync Linux autostart background arg: {err}");
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Err(err) = app.autolaunch().enable() {
+            eprintln!("Failed to sync Windows autostart background arg: {err}");
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -2383,7 +2448,7 @@ pub fn run() {
         .manage(OcrEngineState::default())
         .manage(RecordingState::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !has_deep_link_arg(&args) {
+            if !has_deep_link_arg(&args) && !has_background_launch_arg(&args) {
                 focus_main_window(app);
             }
         }))
@@ -2393,7 +2458,7 @@ pub fn run() {
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
-            None,
+            Some(vec![BACKGROUND_LAUNCH_ARG]),
         ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -2460,16 +2525,24 @@ pub fn run() {
                 let _ = capture::request_screen_capture_permission(false);
             }
 
+            sync_autostart_background_arg(app.handle());
+
             let deep_link_app = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
                     dispatch_deep_link_url(&deep_link_app, url.as_str());
                 }
             });
-            if let Ok(Some(urls)) = app.deep_link().get_current() {
-                for url in urls {
-                    dispatch_deep_link_url(app.handle(), url.as_str());
-                }
+            let startup_urls = app.deep_link().get_current().ok().flatten().unwrap_or_default();
+            let startup_args: Vec<String> = std::env::args().collect();
+            if should_show_main_window_on_start(&startup_args, !startup_urls.is_empty()) {
+                focus_main_window(app.handle());
+            } else if has_background_launch_arg(&startup_args) {
+                #[cfg(target_os = "macos")]
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+            for url in startup_urls {
+                dispatch_deep_link_url(app.handle(), url.as_str());
             }
             Ok(())
         })
@@ -2549,9 +2622,37 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        compute_bottom_right_position, initial_pin_size, pick_focused_monitor_id,
-        resolve_linux_display_server, resolve_post_capture_actions, MonitorSnapshotMeta,
+        autostart_entry_needs_background_arg, compute_bottom_right_position,
+        has_background_launch_arg, initial_pin_size, pick_focused_monitor_id,
+        resolve_linux_display_server, resolve_post_capture_actions,
+        should_show_main_window_on_start, MonitorSnapshotMeta,
     };
+
+    #[test]
+    fn startup_window_visibility_respects_background_arg_and_deep_links() {
+        let normal = vec!["GodseonSnap".to_string()];
+        let autostart = vec!["GodseonSnap".to_string(), "--background".to_string()];
+
+        assert!(!has_background_launch_arg(&normal));
+        assert!(has_background_launch_arg(&autostart));
+        assert!(should_show_main_window_on_start(&normal, false));
+        assert!(!should_show_main_window_on_start(&normal, true));
+        assert!(!should_show_main_window_on_start(&autostart, false));
+        assert!(!should_show_main_window_on_start(&autostart, true));
+    }
+
+    #[test]
+    fn autostart_entry_detects_missing_background_arg() {
+        let legacy_plist = "<array><string>/Applications/GodseonSnap.app/Contents/MacOS/godseon-snap</string></array>";
+        let updated_plist = "<array><string>/Applications/GodseonSnap.app/Contents/MacOS/godseon-snap</string><string>--background</string></array>";
+        let legacy_desktop = "Exec=/usr/bin/godseon-snap\n";
+        let updated_desktop = "Exec=/usr/bin/godseon-snap --background\n";
+
+        assert!(autostart_entry_needs_background_arg(legacy_plist));
+        assert!(!autostart_entry_needs_background_arg(updated_plist));
+        assert!(autostart_entry_needs_background_arg(legacy_desktop));
+        assert!(!autostart_entry_needs_background_arg(updated_desktop));
+    }
 
     #[test]
     fn pick_focused_monitor_id_prefers_cursor_then_primary_then_first() {
