@@ -467,6 +467,16 @@ button.danger-btn:hover:not(:disabled) {
   background: #fbbf24;
 }
 
+.warning-action-btn.secondary {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.warning-action-btn.secondary:hover {
+  background: rgba(245, 158, 11, 0.28);
+}
+
 .banner.info {
   background: rgba(59, 130, 246, 0.12);
   border-bottom-color: rgba(59, 130, 246, 0.25);
@@ -2011,12 +2021,14 @@ button.danger-btn:hover:not(:disabled) {
 }
 
 .record-toast {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   width: 100%;
   height: 100%;
-  padding: 10px 12px;
+  padding: 10px 12px 13px;
   background: var(--hud-bg);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -2024,6 +2036,28 @@ button.danger-btn:hover:not(:disabled) {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   animation: fade-in 0.14s ease;
+}
+
+.toast-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.toast-progress-fill {
+  width: 100%;
+  height: 100%;
+  background: #34d399;
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.toast-progress-fill.paused {
+  background: #60a5fa;
 }
 
 .toast-header {

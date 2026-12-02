@@ -430,7 +430,7 @@ fn open_recording_toast(app: &AppHandle, payload: &RecordingFinishedPayload) {
         let _ = existing.close();
     }
     let toast_w = 440.0;
-    let toast_h = 126.0;
+    let toast_h = 132.0;
     let (toast_x, toast_y) = resolve_bottom_right_position(app, None, toast_w, toast_h);
     let builder =
         WebviewWindowBuilder::new(app, "record-toast", WebviewUrl::App("index.html".into()))
@@ -460,11 +460,36 @@ fn resolve_save_base_dir(app: &AppHandle, configured: Option<&str>) -> Result<Pa
     }
 }
 
+fn ensure_macos_screen_capture_permission(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        if !has_screen_capture_permission() {
+            let _ = capture::request_screen_capture_permission(true);
+            let _ = app.emit("screen-capture-permission-missing", ());
+            focus_main_window(app);
+            if current_language_is_korean(app) {
+                return Err(
+                    "macOS 화면 기록 권한이 없거나 앱 업데이트 후 권한이 풀렸어요. 시스템 설정 → 화면 및 시스템 오디오 녹음에서 GodseonSnap을 허용한 뒤(이미 켜져 있다면 '-'로 제거 후 다시 추가), '앱 재시작'을 눌러 주세요."
+                        .to_string(),
+                );
+            }
+            return Err(
+                "macOS Screen Recording permission is missing or was reset after an app update. Allow GodseonSnap in System Settings → Screen & System Audio Recording (if already enabled, remove it with '-' and add it again), then click Restart App."
+                    .to_string(),
+            );
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Ok(())
+}
+
 fn start_recording_impl(
     app: &AppHandle,
     target: RecordingTarget,
     override_request: Option<RecordingStartRequest>,
 ) -> Result<RecordingStatusSnapshot, String> {
+    ensure_macos_screen_capture_permission(app)?;
     close_all_overlay_windows(app);
     close_countdown_window(app);
     let _ = hide_main_if_visible(app);
@@ -550,6 +575,7 @@ fn finish_capture(app: &AppHandle, meta: CaptureMetadata, auto_copy_clipboard: b
 }
 
 fn begin_overlay_capture_impl(app: &AppHandle, mode: OverlayMode) -> Result<(), String> {
+    ensure_macos_screen_capture_permission(app)?;
     close_all_overlay_windows(app);
     close_countdown_window(app);
 
@@ -613,6 +639,7 @@ fn capture_fullscreen_impl(
     app: &AppHandle,
     scope: FullscreenScope,
 ) -> Result<CaptureMetadata, String> {
+    ensure_macos_screen_capture_permission(app)?;
     close_all_overlay_windows(app);
     let was_visible = hide_main_if_visible(app);
     let cursor = app.cursor_position().ok().map(|pos| (pos.x, pos.y));
@@ -638,6 +665,7 @@ fn capture_fullscreen_impl(
 }
 
 fn recapture_last_region_impl(app: &AppHandle) -> Result<CaptureMetadata, String> {
+    ensure_macos_screen_capture_permission(app)?;
     let region = app
         .state::<AppSettingsState>()
         .get()
@@ -680,6 +708,7 @@ fn start_delayed_capture_impl(
     seconds: u32,
     target: DelayedTarget,
 ) -> Result<(), String> {
+    ensure_macos_screen_capture_permission(app)?;
     let total = normalize_delay_seconds(seconds);
     close_all_overlay_windows(app);
     close_countdown_window(app);
@@ -937,6 +966,14 @@ fn check_screen_capture_permission() -> bool {
 #[tauri::command]
 fn request_screen_capture_permission(open_settings: Option<bool>) -> bool {
     capture::request_screen_capture_permission(open_settings.unwrap_or(true))
+}
+
+#[tauri::command]
+fn relaunch_app(app: AppHandle) {
+    app.state::<AppLifecycleState>()
+        .allow_exit
+        .store(true, Ordering::SeqCst);
+    app.restart();
 }
 
 #[tauri::command]
@@ -1828,6 +1865,14 @@ fn build_macos_app_menu<R: tauri::Runtime>(
     let hide_bg_item = MenuItemBuilder::with_id("hide_to_tray", hide_bg_label)
         .accelerator("CmdOrCtrl+Q")
         .build(app_handle)?;
+    let quit_label = if ko {
+        "GodseonSnap 완전 종료"
+    } else {
+        "Quit GodseonSnap"
+    };
+    let quit_item = MenuItemBuilder::with_id("quit_app_menu", quit_label)
+        .accelerator("CmdOrCtrl+Option+Q")
+        .build(app_handle)?;
 
     let window_menu = Submenu::with_id_and_items(
         app_handle,
@@ -1860,6 +1905,7 @@ fn build_macos_app_menu<R: tauri::Runtime>(
                     &PredefinedMenuItem::hide_others(app_handle, None)?,
                     &PredefinedMenuItem::separator(app_handle)?,
                     &hide_bg_item,
+                    &quit_item,
                 ],
             )?,
             &Submenu::with_items(
@@ -2092,10 +2138,10 @@ pub fn run() {
                 })
                 .build(),
         )
-        .on_menu_event(|app, event| {
-            if event.id().as_ref() == "hide_to_tray" {
-                hide_to_background(app);
-            }
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "hide_to_tray" => hide_to_background(app),
+            "quit_app_menu" => quit_app(app),
+            _ => {}
         })
         .on_window_event(|window, event| {
             let label = window.label();
@@ -2165,6 +2211,7 @@ pub fn run() {
             app_info,
             check_screen_capture_permission,
             request_screen_capture_permission,
+            relaunch_app,
             get_settings,
             update_settings,
             get_autostart_enabled,
@@ -2209,11 +2256,12 @@ pub fn run() {
         .expect("error while building GodseonSnap");
 
     app.run(|app_handle, event| match event {
-        RunEvent::ExitRequested { api, .. } => {
-            if !app_handle
-                .state::<AppLifecycleState>()
-                .allow_exit
-                .load(Ordering::SeqCst)
+        RunEvent::ExitRequested { code, api, .. } => {
+            if code.is_none()
+                && !app_handle
+                    .state::<AppLifecycleState>()
+                    .allow_exit
+                    .load(Ordering::SeqCst)
             {
                 api.prevent_exit();
                 hide_to_background(app_handle);

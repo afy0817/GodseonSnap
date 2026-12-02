@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>GodseonSnap needs microphone access to record microphone or audio input alongside screen recordings.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>GodseonSnap needs Screen Recording permission to capture screenshots and record your screen.</string>
+</dict>
+</plist>
