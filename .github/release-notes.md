@@ -3,23 +3,19 @@
 
 ### 변경 사항 · What's New
 
-- **macOS 화면 기록 권한 사전 차단 · 앱 재시작 · 마이크 권한 수정**
-  - 화면 기록 권한이 없거나 `ad-hoc` 서명 앱 업데이트 후 권한 해시가 풀린 상태에서 빈 회색 화면이 캡처되던 문제를 막고, 시스템 설정과 안내 배너를 바로 띄우도록 수정
-  - 권한 배너에 **앱 재시작** 버튼 추가, 앱 메뉴에 **GodseonSnap 완전 종료**(`⌘⌥Q`) 추가 및 명시적 종료·재시작 이벤트가 차단되지 않도록 수정
-  - macOS Hardened Runtime용 `Entitlements.plist`(`com.apple.security.device.audio-input`)와 `Info.plist`(`NSMicrophoneUsageDescription`, `NSScreenCaptureUsageDescription`)를 번들에 포함해 마이크·오디오 입력 녹화 권한 요청이 정상 동작하도록 수정
-- **녹화 완료 토스트 5초 자동 닫힘 · 프로그레스 바**
-  - 녹화 저장 완료 토스트 하단에 5초 카운트다운 프로그레스 바를 추가해 자동 닫힘 진행을 표시
-  - 마우스를 올리면 프로그레스 바가 100%로 초기화되며 멈추고(창 닫힘 유지), 마우스가 벗어나면 5초 카운트다운을 처음부터 다시 진행
+- **캡처 후 동작 체크 옵션 추가 (클립보드에 복사 · 편집창 띄우기)**
+  - 설정 화면 `캡처 기본값` 섹션에 **클립보드에 복사**, **편집창 띄우기** 체크박스 2개를 추가(기본값 둘 다 켜짐)
+  - 영역 · 창 · 전체 화면 · 직전 영역 재캡처 · 지연 캡처 완료 시 두 설정에 따라 클립보드 복사 및 편집창 포커스를 각각 분기
+  - **편집창 띄우기**를 꺼두면 오버레이만 닫고 앱은 종료되지 않은 채 트레이 백그라운드에 상주 유지(나중에 트레이에서 창을 열면 방금 찍은 이미지가 로드된 상태로 표시)
+  - 클립보드에서 이미지 열기 동작은 재복사하지 않고 항상 편집창을 표시
 
-- **macOS screen recording permission guard, app restart & microphone entitlements**
-  - Prevents capturing blank gray wallpaper frames when macOS Screen Recording permission is missing or invalidated after an `ad-hoc` update, opening System Settings with guidance instead
-  - Added a **Restart App** button in the permission banner, a **Quit GodseonSnap** (`⌘⌥Q`) menu item, and allowed explicit exit/restart requests through `RunEvent::ExitRequested`
-  - Bundled macOS Hardened Runtime `Entitlements.plist` (`com.apple.security.device.audio-input`) and `Info.plist` usage descriptions (`NSMicrophoneUsageDescription`, `NSScreenCaptureUsageDescription`) so audio-input recording prompts work properly
-- **Recording-saved toast 5-second auto-dismiss with progress bar**
-  - Added a bottom progress bar showing the 5-second auto-close countdown on the recording-saved toast
-  - Hovering over the toast resets the progress bar to full and pauses closing; leaving restarts the 5-second countdown from the beginning
+- **Configurable post-capture actions (Copy to clipboard & Open editor window)**
+  - Added **Copy to clipboard** and **Open editor window** checkboxes under **Capture Defaults** in Settings (both enabled by default)
+  - Applies both options after region, window, fullscreen, last-region recapture, and delayed captures
+  - When **Open editor window** is unchecked, the overlay closes while the app stays running in the background tray (opening the window later displays the latest captured image)
+  - Loading an image from the clipboard always opens the editor without re-copying
 
-**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.1...v__VERSION__
+**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.2...v__VERSION__
 
 ### 설치 파일 · Downloads
 
