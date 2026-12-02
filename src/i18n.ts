@@ -44,7 +44,7 @@ export interface UiMessages {
     emptyHint: string;
     unassigned: string;
     settingsSaved: string;
-    captureDone: (w: number, h: number) => string;
+    captureDone: (w: number, h: number, copied: boolean) => string;
     clipboardLoaded: (w: number, h: number) => string;
     recordingSaved: (path: string) => string;
   };
@@ -290,6 +290,9 @@ export interface UiMessages {
     stillFormat: string;
     jpegQuality: (q: number) => string;
     sectionCapture: string;
+    afterCaptureLabel: string;
+    copyAfterCapture: string;
+    openEditorAfterCapture: string;
     includeShadow: string;
     defaultDelay: string;
     sectionShortcuts: string;
@@ -347,7 +350,10 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       emptyHint: "캡처·녹화 모드를 선택하거나 글로벌 단축키를 눌러 시작해 주세요.",
       unassigned: "미지정",
       settingsSaved: "설정을 저장했어요.",
-      captureDone: (w, h) => `캡처를 완료했어요 (${w} × ${h}) · 클립보드에 복사됨`,
+      captureDone: (w, h, copied) =>
+        copied
+          ? `캡처를 완료했어요 (${w} × ${h}) · 클립보드에 복사됨`
+          : `캡처를 완료했어요 (${w} × ${h})`,
       clipboardLoaded: (w, h) => `클립보드 이미지를 열었어요 (${w} × ${h})`,
       recordingSaved: (path) => `녹화 저장을 완료했어요: ${path}`,
     },
@@ -596,6 +602,9 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       stillFormat: "스틸 기본 포맷",
       jpegQuality: (q) => `JPEG 품질 (${q})`,
       sectionCapture: "캡처 기본값",
+      afterCaptureLabel: "캡처 후 동작",
+      copyAfterCapture: "클립보드에 복사",
+      openEditorAfterCapture: "편집창 띄우기",
       includeShadow: "특정 창 캡처 시 창 그림자 포함",
       defaultDelay: "기본 지연 시간",
       sectionShortcuts: "글로벌 단축키",
@@ -651,7 +660,8 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       emptyHint: "Pick a capture or recording mode, or press a global shortcut to begin.",
       unassigned: "Not set",
       settingsSaved: "Settings saved.",
-      captureDone: (w, h) => `Captured (${w} × ${h}) · Copied to clipboard`,
+      captureDone: (w, h, copied) =>
+        copied ? `Captured (${w} × ${h}) · Copied to clipboard` : `Captured (${w} × ${h})`,
       clipboardLoaded: (w, h) => `Loaded from clipboard (${w} × ${h})`,
       recordingSaved: (path) => `Recording saved: ${path}`,
     },
@@ -900,6 +910,9 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       stillFormat: "Default image format",
       jpegQuality: (q) => `JPEG quality (${q})`,
       sectionCapture: "Capture Defaults",
+      afterCaptureLabel: "After capture",
+      copyAfterCapture: "Copy to clipboard",
+      openEditorAfterCapture: "Open editor window",
       includeShadow: "Include window shadow in window capture",
       defaultDelay: "Default delay",
       sectionShortcuts: "Global Shortcuts",

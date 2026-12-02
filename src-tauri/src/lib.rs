@@ -563,14 +563,37 @@ fn emit_capture_error(app: &AppHandle, message: &str) {
     let _ = app.emit("capture-error", message.to_string());
 }
 
-fn finish_capture(app: &AppHandle, meta: CaptureMetadata, auto_copy_clipboard: bool) {
-    if auto_copy_clipboard
+fn resolve_post_capture_actions(
+    apply_post_capture_actions: bool,
+    copy_after_capture: bool,
+    open_editor_after_capture: bool,
+) -> (bool, bool) {
+    if apply_post_capture_actions {
+        (copy_after_capture, open_editor_after_capture)
+    } else {
+        (false, true)
+    }
+}
+
+fn finish_capture(app: &AppHandle, meta: CaptureMetadata, apply_post_capture_actions: bool) {
+    let current = app.state::<AppSettingsState>().get();
+    let (should_copy, should_open_editor) = resolve_post_capture_actions(
+        apply_post_capture_actions,
+        current.copy_after_capture,
+        current.open_editor_after_capture,
+    );
+
+    close_all_overlay_windows(app);
+
+    if should_copy
         && let Err(err) = app.state::<CaptureState>().copy_latest_to_clipboard()
     {
-        let _ = app.emit("capture-error", err);
+        emit_capture_error(app, &err);
     }
-    close_all_overlay_windows(app);
-    focus_main_window(app);
+
+    if should_open_editor {
+        focus_main_window(app);
+    }
     let _ = app.emit("capture-ready", meta);
 }
 
@@ -2282,7 +2305,20 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_bottom_right_position, initial_pin_size, resolve_linux_display_server};
+    use super::{
+        compute_bottom_right_position, initial_pin_size, resolve_linux_display_server,
+        resolve_post_capture_actions,
+    };
+
+    #[test]
+    fn post_capture_actions_respect_settings_and_clipboard_open() {
+        assert_eq!(resolve_post_capture_actions(true, true, true), (true, true));
+        assert_eq!(resolve_post_capture_actions(true, true, false), (true, false));
+        assert_eq!(resolve_post_capture_actions(true, false, true), (false, true));
+        assert_eq!(resolve_post_capture_actions(true, false, false), (false, false));
+        assert_eq!(resolve_post_capture_actions(false, true, false), (false, true));
+        assert_eq!(resolve_post_capture_actions(false, false, false), (false, true));
+    }
 
     #[test]
     fn bottom_right_position_places_window_inside_work_area() {

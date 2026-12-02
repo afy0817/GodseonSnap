@@ -94,6 +94,8 @@ pub struct SavedRegion {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub close_behavior: CloseBehavior,
+    pub copy_after_capture: bool,
+    pub open_editor_after_capture: bool,
     pub include_window_shadow: bool,
     pub delay_seconds: u32,
     pub shortcuts: ShortcutConfig,
@@ -120,6 +122,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             close_behavior: CloseBehavior::Tray,
+            copy_after_capture: true,
+            open_editor_after_capture: true,
             include_window_shadow: true,
             delay_seconds: 3,
             shortcuts: ShortcutConfig::default(),
@@ -223,6 +227,8 @@ mod tests {
 
         let custom = Settings {
             close_behavior: CloseBehavior::Quit,
+            copy_after_capture: false,
+            open_editor_after_capture: false,
             include_window_shadow: false,
             delay_seconds: 10,
             shortcuts: ShortcutConfig {
@@ -258,6 +264,14 @@ mod tests {
         assert_eq!(loaded, custom);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_settings_without_post_capture_fields_default_to_true() {
+        let legacy_json = r#"{"closeBehavior":"tray","delaySeconds":5}"#;
+        let parsed: Settings = serde_json::from_str(legacy_json).expect("legacy json should parse");
+        assert!(parsed.copy_after_capture);
+        assert!(parsed.open_editor_after_capture);
     }
 
     #[test]

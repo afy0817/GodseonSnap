@@ -225,12 +225,18 @@ function MainShell() {
   useEffect(() => {
     const unlistenReady = listen<CaptureMetadata>("capture-ready", (event) => {
       void loadLatestImage(event.payload);
-      void invoke<Settings>("get_settings").then(setSettings);
-      setStatusMessage(
-        event.payload.mode === "clipboard"
-          ? t.banners.clipboardLoaded(event.payload.width, event.payload.height)
-          : t.banners.captureDone(event.payload.width, event.payload.height),
-      );
+      void invoke<Settings>("get_settings").then((latestSettings) => {
+        setSettings(latestSettings);
+        setStatusMessage(
+          event.payload.mode === "clipboard"
+            ? t.banners.clipboardLoaded(event.payload.width, event.payload.height)
+            : t.banners.captureDone(
+                event.payload.width,
+                event.payload.height,
+                latestSettings.copyAfterCapture,
+              ),
+        );
+      });
     });
 
     const unlistenCleared = listen("capture-cleared", () => {

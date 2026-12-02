@@ -493,6 +493,29 @@ export default function SettingsPanel({
 
       <div className="panel-section">
         <div className="section-title">{s.sectionCapture}</div>
+        <div className="stack-field">
+          <span>{s.afterCaptureLabel}</span>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={draft.copyAfterCapture}
+              onChange={(event) =>
+                setDraft((prev) => ({ ...prev, copyAfterCapture: event.target.checked }))
+              }
+            />
+            {s.copyAfterCapture}
+          </label>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={draft.openEditorAfterCapture}
+              onChange={(event) =>
+                setDraft((prev) => ({ ...prev, openEditorAfterCapture: event.target.checked }))
+              }
+            />
+            {s.openEditorAfterCapture}
+          </label>
+        </div>
         <label className="check-row">
           <input
             type="checkbox"

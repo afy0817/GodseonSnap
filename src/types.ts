@@ -37,6 +37,8 @@ export interface SavedRegion {
 
 export interface Settings {
   closeBehavior: CloseBehavior;
+  copyAfterCapture: boolean;
+  openEditorAfterCapture: boolean;
   includeWindowShadow: boolean;
   delaySeconds: number;
   shortcuts: ShortcutConfig;
