@@ -5,14 +5,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum CloseBehavior {
-    #[default]
-    Tray,
-    Quit,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum LanguagePreference {
     #[default]
@@ -93,7 +85,6 @@ pub struct SavedRegion {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    pub close_behavior: CloseBehavior,
     pub copy_after_capture: bool,
     pub open_editor_after_capture: bool,
     pub include_window_shadow: bool,
@@ -104,7 +95,6 @@ pub struct Settings {
     pub filename_template: String,
     pub default_save_format: ImageFormatSetting,
     pub jpeg_quality: u8,
-    pub close_after_copy: bool,
     pub save_sequence: u64,
     pub ffmpeg_path: Option<String>,
     pub recording_format: RecordingFormat,
@@ -121,7 +111,6 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            close_behavior: CloseBehavior::Tray,
             copy_after_capture: true,
             open_editor_after_capture: true,
             include_window_shadow: true,
@@ -132,7 +121,6 @@ impl Default for Settings {
             filename_template: "GodseonSnap_{date}_{time}_{app}_{seq}".to_string(),
             default_save_format: ImageFormatSetting::Png,
             jpeg_quality: 90,
-            close_after_copy: false,
             save_sequence: 1,
             ffmpeg_path: None,
             recording_format: RecordingFormat::Mp4,
@@ -226,7 +214,6 @@ mod tests {
         assert_eq!(default_loaded, Settings::default());
 
         let custom = Settings {
-            close_behavior: CloseBehavior::Quit,
             copy_after_capture: false,
             open_editor_after_capture: false,
             include_window_shadow: false,
@@ -246,7 +233,6 @@ mod tests {
             filename_template: "Snap_{date}_{seq}".to_string(),
             default_save_format: ImageFormatSetting::Webp,
             jpeg_quality: 85,
-            close_after_copy: true,
             save_sequence: 12,
             ffmpeg_path: Some("/opt/homebrew/bin/ffmpeg".to_string()),
             recording_format: RecordingFormat::Webm,
@@ -268,8 +254,9 @@ mod tests {
 
     #[test]
     fn legacy_settings_without_post_capture_fields_default_to_true() {
-        let legacy_json = r#"{"closeBehavior":"tray","delaySeconds":5}"#;
+        let legacy_json = r#"{"closeBehavior":"quit","closeAfterCopy":true,"delaySeconds":5}"#;
         let parsed: Settings = serde_json::from_str(legacy_json).expect("legacy json should parse");
+        assert_eq!(parsed.delay_seconds, 5);
         assert!(parsed.copy_after_capture);
         assert!(parsed.open_editor_after_capture);
     }

@@ -99,9 +99,7 @@ export default function PinWindow({ pinId }: PinWindowProps) {
   const handleCopy = async () => {
     setMenu(null);
     if (!rawBytesRef.current) return;
-    await invokeBinary("copy_png_to_clipboard", rawBytesRef.current, {
-      respectCloseAfterCopy: false,
-    });
+    await invokeBinary("copy_png_to_clipboard", rawBytesRef.current);
     showToast(t.pin.copiedToast);
   };
 

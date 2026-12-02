@@ -512,7 +512,7 @@ export default function EditorCanvas({
     setBusy(true);
     try {
       const { bytes } = await exportFinalPng();
-      await invokeBinary("copy_png_to_clipboard", bytes, { respectCloseAfterCopy: true });
+      await invokeBinary("copy_png_to_clipboard", bytes);
       onNotify(t.editor.copiedClipboard);
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : String(err));

@@ -246,9 +246,8 @@ export interface UiMessages {
     langKo: string;
     langEn: string;
     autostart: string;
-    closeTray: string;
-    closeQuit: string;
-    closeAfterCopy: string;
+    autostartHint: string;
+    trayResidentHint: string;
     sectionUpdate: string;
     checkNow: string;
     checking: string;
@@ -550,15 +549,15 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       close: "닫기",
       save: "설정 저장",
       saving: "저장 중...",
-      sectionGeneral: "일반 · 언어 · 자동 실행",
+      sectionGeneral: "일반",
       languageLabel: "표시 언어",
       langAuto: "시스템 자동",
       langKo: "한국어",
       langEn: "English",
       autostart: "로그인 시 자동 실행",
-      closeTray: "트레이로 최소화",
-      closeQuit: "즉시 종료",
-      closeAfterCopy: "복사 후 편집 창 자동 닫기 (트레이로 숨김)",
+      autostartHint: "OS 로그인 시 GodseonSnap을 자동으로 시작해요. 변경 시 바로 적용돼요.",
+      trayResidentHint:
+        "창을 닫아도 트레이·메뉴바에 상주하며, 완전 종료는 트레이 메뉴에서 할 수 있어요.",
       sectionUpdate: "앱 업데이트",
       checkNow: "지금 확인",
       checking: "확인 중...",
@@ -858,15 +857,15 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       close: "Close",
       save: "Save Settings",
       saving: "Saving...",
-      sectionGeneral: "General · Language · Startup",
+      sectionGeneral: "General",
       languageLabel: "Language",
       langAuto: "System Auto",
       langKo: "한국어",
       langEn: "English",
       autostart: "Launch at login",
-      closeTray: "Minimize to tray",
-      closeQuit: "Quit immediately",
-      closeAfterCopy: "Hide editor window after copying",
+      autostartHint: "Start GodseonSnap automatically when you sign in. Changes apply immediately.",
+      trayResidentHint:
+        "Closing the window keeps the app in the tray/menu bar. Use the tray menu to quit completely.",
       sectionUpdate: "App Updates",
       checkNow: "Check now",
       checking: "Checking...",

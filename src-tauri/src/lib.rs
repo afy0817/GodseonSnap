@@ -31,8 +31,8 @@ use recording::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use settings::{
-    load_settings, normalize_delay_seconds, normalize_settings, save_settings, CloseBehavior,
-    LanguagePreference, SavedRegion, Settings,
+    load_settings, normalize_delay_seconds, normalize_settings, save_settings, LanguagePreference,
+    SavedRegion, Settings,
 };
 use deep_link::{has_deep_link_arg, parse_deep_link, DeepLinkAction};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartExt};
@@ -119,12 +119,6 @@ impl<'de, R: tauri::Runtime> CommandArg<'de, R> for RawBinaryPayload {
         };
         Ok(Self { bytes, meta_json })
     }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CopyPngMeta {
-    respect_close_after_copy: bool,
 }
 
 #[derive(Deserialize)]
@@ -1546,21 +1540,11 @@ fn get_latest_capture_image(
 }
 
 #[tauri::command]
-async fn copy_png_to_clipboard(app: AppHandle, payload: RawBinaryPayload) -> Result<(), String> {
-    let meta: CopyPngMeta = payload.parse_meta()?;
+async fn copy_png_to_clipboard(payload: RawBinaryPayload) -> Result<(), String> {
     let png_bytes = payload.bytes;
-    tauri::async_runtime::spawn_blocking(move || {
-        copy_png_bytes_to_clipboard(&png_bytes)?;
-        if meta.respect_close_after_copy
-            && app.state::<AppSettingsState>().get().close_after_copy
-            && let Some(main_win) = app.get_webview_window("main")
-        {
-            let _ = main_win.hide();
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|err| format!("Clipboard copy task failed: {err}"))?
+    tauri::async_runtime::spawn_blocking(move || copy_png_bytes_to_clipboard(&png_bytes))
+        .await
+        .map_err(|err| format!("Clipboard copy task failed: {err}"))?
 }
 
 #[tauri::command]
@@ -2433,22 +2417,13 @@ pub fn run() {
             let label = window.label();
             if label == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
-                    let close_behavior = window
-                        .app_handle()
-                        .state::<AppSettingsState>()
-                        .get()
-                        .close_behavior;
-                    if close_behavior == CloseBehavior::Tray {
-                        api.prevent_close();
-                        #[cfg(target_os = "macos")]
-                        if window.is_fullscreen().unwrap_or(false) {
-                            let _ = window.set_fullscreen(false);
-                        }
-                        let _ = window.hide();
-                        set_macos_activation_policy(window.app_handle(), false);
-                    } else {
-                        quit_app(window.app_handle());
+                    api.prevent_close();
+                    #[cfg(target_os = "macos")]
+                    if window.is_fullscreen().unwrap_or(false) {
+                        let _ = window.set_fullscreen(false);
                     }
+                    let _ = window.hide();
+                    set_macos_activation_policy(window.app_handle(), false);
                 }
             } else if let Some(pin_suffix) = label.strip_prefix("pin-")
                 && let WindowEvent::Destroyed = event

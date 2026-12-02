@@ -7,7 +7,6 @@ import { formatAcceleratorFromKeyInput } from "../overlayMath";
 import type {
   AudioInputDevice,
   AudioMode,
-  CloseBehavior,
   FfmpegStatus,
   ImageFormatSetting,
   LanguagePreference,
@@ -183,35 +182,8 @@ export default function SettingsPanel({
           />
           {s.autostart}
         </label>
-
-        <div className="segmented">
-          {(
-            [
-              ["tray", s.closeTray],
-              ["quit", s.closeQuit],
-            ] as [CloseBehavior, string][]
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className={draft.closeBehavior === value ? "active" : ""}
-              onClick={() => setDraft((prev) => ({ ...prev, closeBehavior: value }))}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={draft.closeAfterCopy}
-            onChange={(event) =>
-              setDraft((prev) => ({ ...prev, closeAfterCopy: event.target.checked }))
-            }
-          />
-          {s.closeAfterCopy}
-        </label>
+        <div className="notice">{s.autostartHint}</div>
+        <div className="notice">{s.trayResidentHint}</div>
       </div>
 
       <div className="panel-section">

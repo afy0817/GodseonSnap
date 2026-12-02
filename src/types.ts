@@ -9,7 +9,6 @@ export interface AppInfo {
   systemLocale: string;
 }
 
-export type CloseBehavior = "tray" | "quit";
 export type LanguagePreference = "auto" | "ko" | "en";
 export type ImageFormatSetting = "png" | "jpeg" | "webp";
 export type RecordingFormat = "mp4" | "mp4_h265" | "gif" | "webm";
@@ -36,7 +35,6 @@ export interface SavedRegion {
 }
 
 export interface Settings {
-  closeBehavior: CloseBehavior;
   copyAfterCapture: boolean;
   openEditorAfterCapture: boolean;
   includeWindowShadow: boolean;
@@ -47,7 +45,6 @@ export interface Settings {
   filenameTemplate: string;
   defaultSaveFormat: ImageFormatSetting;
   jpegQuality: number;
-  closeAfterCopy: boolean;
   saveSequence: number;
   ffmpegPath: string | null;
   recordingFormat: RecordingFormat;
