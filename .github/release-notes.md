@@ -3,19 +3,17 @@
 
 ### 변경 사항 · What's New
 
-- **macOS 네이티브 풀스크린(`⌃⌘F` Space) 캡처 버그 수정**
-  - 캡처 오버레이(`overlay-*`)와 플로팅 창(`countdown`, `record-border`, `record-toast`, `pin-*`)에 `CanJoinAllSpaces | FullScreenAuxiliary | Auxiliary`와 적절한 윈도우 레벨(`NSScreenSaverWindowLevel` · `NSPopUpMenuWindowLevel` · `NSFloatingWindowLevel`)을 적용해 다른 앱의 풀스크린 Space 위에서도 바로 표시되도록 수정
-  - 백그라운드 숨김 및 캡처 · 지연 캡처 · 녹화 시작 시 `ActivationPolicy::Accessory`로 전환하고 편집창 표시 시 `Regular`로 복구하며, 편집창을 띄우지 않고 캡처 완료·취소 시 직전 풀스크린 앱으로 포커스를 되돌리도록 수정
-  - GodseonSnap 편집창 자체가 풀스크린 상태일 때 캡처 시작 · 트레이 숨김 시 먼저 풀스크린을 안전하게 해제한 뒤 숨기도록 수정
-  - 멀티 모니터 환경에서 커서가 위치한 모니터의 오버레이 창을 우선 포커스하도록 개선
+- **설정 상단 일반 섹션 정리 및 안내 문구 명확화**
+  - 라벨 없이 노출되던 `트레이로 최소화 | 즉시 종료` 옵션을 제거하고, 메인 창 닫기 시 항상 트레이·메뉴바로 숨기도록 고정(완전 종료는 트레이 메뉴 `종료` · macOS `Cmd+Option+Q`)
+  - 하단 `캡처 기본값`의 `캡처 후 동작`과 겹쳐 보이던 `복사 후 편집 창 자동 닫기` 옵션을 제거
+  - `일반` 섹션에 `로그인 시 자동 실행` 즉시 적용 안내와 창 닫기 시 트레이·메뉴바 상주 및 완전 종료 안내 문구 추가(구버전 `settings.json` 호환 유지)
 
-- **Fix macOS native full-screen (`⌃⌘F` Space) capture**
-  - Configured capture overlays (`overlay-*`) and floating windows (`countdown`, `record-border`, `record-toast`, `pin-*`) with `CanJoinAllSpaces | FullScreenAuxiliary | Auxiliary` and elevated window levels (`NSScreenSaverWindowLevel`, `NSPopUpMenuWindowLevel`, `NSFloatingWindowLevel`) so they appear directly over full-screen app Spaces
-  - Switched `NSApplication` activation policy dynamically to `Accessory` while hidden or capturing/recording and back to `Regular` when opening the editor, returning focus to the previous full-screen app when closing overlays without opening the editor
-  - Exited native full-screen safely before hiding the GodseonSnap main window when starting a capture or hiding to the tray
-  - Focused the capture overlay on the monitor containing the cursor first in multi-monitor setups
+- **Simplify General settings & clarify option descriptions**
+  - Removed the unlabeled **Minimize to tray / Quit immediately** toggle so closing the main window always hides to the tray/menu bar (use the tray menu or `Cmd+Option+Q` on macOS to quit completely)
+  - Removed the redundant **Hide editor window after copying** option that overlapped with **After capture** settings
+  - Added clear hints under **General** explaining immediate login-autostart updates and tray/menu-bar residency (preserves compatibility with existing `settings.json`)
 
-**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.3...v__VERSION__
+**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.4...v__VERSION__
 
 ### 설치 파일 · Downloads
 
