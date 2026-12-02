@@ -693,7 +693,7 @@ function MainShell() {
         {settingsOpen && settings && (
           <SettingsPanel
             t={t}
-            currentVersion={info?.version ?? "0.1.0"}
+            currentVersion={info?.version ?? "0.1.1"}
             os={info?.os}
             settings={settings}
             autostartEnabled={autostartEnabled}
