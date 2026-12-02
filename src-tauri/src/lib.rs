@@ -15,7 +15,7 @@ use capture::{
     capture_frozen_session, capture_fullscreen_image, capture_window_by_id, crop_rgba_clamped,
     has_screen_capture_permission, read_image_from_clipboard, recapture_saved_region,
     CaptureMetadata, CaptureState, CountdownState, DelayedTarget, FullscreenScope,
-    OverlayBootstrap, OverlayMode,
+    MonitorSnapshotMeta, OverlayBootstrap, OverlayMode,
 };
 use export::{
     copy_png_bytes_to_clipboard, decode_png_bytes, prepare_drag_png_file, resolve_quick_save_path,
@@ -240,7 +240,196 @@ pub fn detect_display_server() -> &'static str {
     }
 }
 
+fn pick_focused_monitor_id(
+    metas: &[MonitorSnapshotMeta],
+    cursor_physical: Option<(f64, f64)>,
+) -> Option<u32> {
+    if let Some((cx, cy)) = cursor_physical {
+        for meta in metas {
+            let scale = f64::from(meta.scale_factor.max(1.0));
+            let min_x = meta.logical_x * scale;
+            let min_y = meta.logical_y * scale;
+            let max_x = min_x + meta.logical_width * scale;
+            let max_y = min_y + meta.logical_height * scale;
+            if cx >= min_x && cx < max_x && cy >= min_y && cy < max_y {
+                return Some(meta.id);
+            }
+        }
+    }
+    metas
+        .iter()
+        .find(|meta| meta.is_primary)
+        .or_else(|| metas.first())
+        .map(|meta| meta.id)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FloatingWindowRole {
+    CaptureOverlay,
+    FloatingHud,
+    Pin,
+}
+
+#[cfg(target_os = "macos")]
+fn macos_floating_window_config(
+    role: FloatingWindowRole,
+) -> (
+    objc2_app_kit::NSWindowLevel,
+    objc2_app_kit::NSWindowCollectionBehavior,
+) {
+    use objc2_app_kit::{
+        NSFloatingWindowLevel, NSPopUpMenuWindowLevel, NSScreenSaverWindowLevel,
+        NSWindowCollectionBehavior,
+    };
+
+    match role {
+        FloatingWindowRole::CaptureOverlay => (
+            NSScreenSaverWindowLevel,
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle
+                | NSWindowCollectionBehavior::Auxiliary,
+        ),
+        FloatingWindowRole::FloatingHud => (
+            NSPopUpMenuWindowLevel,
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle
+                | NSWindowCollectionBehavior::Auxiliary,
+        ),
+        FloatingWindowRole::Pin => (
+            NSFloatingWindowLevel,
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Auxiliary,
+        ),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run_on_macos_main_thread(
+    app: &AppHandle,
+    task: impl FnOnce(objc2::MainThreadMarker) + Send + 'static,
+) {
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        task(mtm);
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    if app
+        .run_on_main_thread(move || {
+            if let Some(mtm) = objc2::MainThreadMarker::new() {
+                task(mtm);
+            }
+            let _ = tx.send(());
+        })
+        .is_ok()
+    {
+        let _ = rx.recv_timeout(Duration::from_millis(500));
+    }
+}
+
+fn set_macos_activation_policy(app: &AppHandle, regular: bool) {
+    #[cfg(target_os = "macos")]
+    run_on_macos_main_thread(app, move |mtm| {
+        use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+
+        let ns_app = NSApplication::sharedApplication(mtm);
+        let target = if regular {
+            NSApplicationActivationPolicy::Regular
+        } else {
+            NSApplicationActivationPolicy::Accessory
+        };
+        if ns_app.activationPolicy() != target {
+            ns_app.setActivationPolicy(target);
+        }
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, regular);
+}
+
+fn present_macos_floating_window(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    role: FloatingWindowRole,
+    focus: bool,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        let win = window.clone();
+        run_on_macos_main_thread(app, move |mtm| {
+            use objc2_app_kit::{NSApplication, NSWindow};
+
+            let Ok(ns_window_ptr) = win.ns_window() else {
+                return;
+            };
+            let ns_window = unsafe { &*(ns_window_ptr as *const NSWindow) };
+            let (level, behavior) = macos_floating_window_config(role);
+            ns_window.setCollectionBehavior(behavior);
+            ns_window.setLevel(level);
+            ns_window.setHidesOnDeactivate(false);
+            ns_window.setCanHide(false);
+
+            if focus {
+                let ns_app = NSApplication::sharedApplication(mtm);
+                // macOS 14+ cooperative activate() does not take focus from another fullscreen app on a global shortcut.
+                #[allow(deprecated)]
+                ns_app.activateIgnoringOtherApps(true);
+                ns_window.makeKeyAndOrderFront(None);
+            }
+            ns_window.orderFrontRegardless();
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, window, role, focus);
+}
+
+fn deactivate_macos_app_if_background(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let app_clone = app.clone();
+        run_on_macos_main_thread(app, move |mtm| {
+            let main_visible = app_clone
+                .get_webview_window("main")
+                .and_then(|win| win.is_visible().ok())
+                .unwrap_or(false);
+            if !main_visible {
+                objc2_app_kit::NSApplication::sharedApplication(mtm).deactivate();
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
 fn focus_main_window(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let app_clone = app.clone();
+        run_on_macos_main_thread(app, move |mtm| {
+            use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSWindow};
+
+            let ns_app = NSApplication::sharedApplication(mtm);
+            if ns_app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+                ns_app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+            }
+            if let Some(window) = app_clone.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+                if let Ok(ns_window_ptr) = window.ns_window() {
+                    let ns_window = unsafe { &*(ns_window_ptr as *const NSWindow) };
+                    ns_window.makeKeyAndOrderFront(None);
+                }
+            }
+            // macOS 14+ cooperative activate() may not bring the editor forward after returning from Accessory policy.
+            #[allow(deprecated)]
+            ns_app.activateIgnoringOtherApps(true);
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -252,8 +441,13 @@ fn hide_to_background(app: &AppHandle) {
     close_all_overlay_windows(app);
     close_countdown_window(app);
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        if window.is_fullscreen().unwrap_or(false) {
+            let _ = window.set_fullscreen(false);
+        }
         let _ = window.hide();
     }
+    set_macos_activation_policy(app, false);
 }
 
 fn quit_app(app: &AppHandle) {
@@ -282,29 +476,59 @@ fn hide_main_if_visible(app: &AppHandle) -> bool {
     };
     let was_visible = main_win.is_visible().unwrap_or(false);
     if was_visible {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let app_clone = app.clone();
-        if app
-            .run_on_main_thread(move || {
+        #[cfg(target_os = "macos")]
+        if main_win.is_fullscreen().unwrap_or(false) {
+            let app_clone = app.clone();
+            run_on_macos_main_thread(app, move |_| {
+                if let Some(win) = app_clone.get_webview_window("main") {
+                    let _ = win.set_fullscreen(false);
+                }
+            });
+            let fs_deadline = std::time::Instant::now() + Duration::from_millis(1200);
+            while std::time::Instant::now() < fs_deadline
+                && main_win.is_fullscreen().unwrap_or(false)
+            {
+                thread::sleep(Duration::from_millis(30));
+            }
+            thread::sleep(Duration::from_millis(80));
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            let app_clone = app.clone();
+            run_on_macos_main_thread(app, move |mtm| {
                 if let Some(win) = app_clone.get_webview_window("main") {
                     let _ = win.hide();
                 }
-                let _ = tx.send(());
-            })
-            .is_ok()
-        {
-            let _ = rx.recv_timeout(Duration::from_millis(200));
-        } else {
-            let _ = main_win.hide();
-        }
-
-        if cfg!(target_os = "macos") {
+                let ns_app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+                if ns_app.activationPolicy() != objc2_app_kit::NSApplicationActivationPolicy::Accessory {
+                    ns_app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
+                }
+            });
             let deadline = std::time::Instant::now() + Duration::from_millis(240);
             while std::time::Instant::now() < deadline && has_visible_own_main_window() {
                 thread::sleep(Duration::from_millis(15));
             }
             thread::sleep(Duration::from_millis(45));
-        } else {
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let app_clone = app.clone();
+            if app
+                .run_on_main_thread(move || {
+                    if let Some(win) = app_clone.get_webview_window("main") {
+                        let _ = win.hide();
+                    }
+                    let _ = tx.send(());
+                })
+                .is_ok()
+            {
+                let _ = rx.recv_timeout(Duration::from_millis(200));
+            } else {
+                let _ = main_win.hide();
+            }
             thread::sleep(Duration::from_millis(140));
         }
     }
@@ -416,9 +640,10 @@ fn open_recording_ui(app: &AppHandle, border: Option<RecordingBorderRect>) {
                 .skip_taskbar(true)
                 .position((rect.logical_x - pad).max(0.0), (rect.logical_y - pad).max(0.0))
                 .inner_size(rect.logical_width + pad * 2.0, rect.logical_height + pad * 2.0)
-                .visible(true);
+                .visible(!cfg!(target_os = "macos"));
         if let Ok(win) = border_builder.build() {
             let _ = win.set_ignore_cursor_events(true);
+            present_macos_floating_window(app, &win, FloatingWindowRole::FloatingHud, false);
         }
     }
 
@@ -443,8 +668,10 @@ fn open_recording_toast(app: &AppHandle, payload: &RecordingFinishedPayload) {
             .skip_taskbar(true)
             .inner_size(toast_w, toast_h)
             .position(toast_x, toast_y)
-            .visible(true);
-    let _ = builder.build();
+            .visible(!cfg!(target_os = "macos"));
+    if let Ok(win) = builder.build() {
+        present_macos_floating_window(app, &win, FloatingWindowRole::FloatingHud, false);
+    }
     let _ = app.emit("recording-finished", payload.clone());
 }
 
@@ -493,6 +720,7 @@ fn start_recording_impl(
     close_all_overlay_windows(app);
     close_countdown_window(app);
     let _ = hide_main_if_visible(app);
+    set_macos_activation_policy(app, false);
 
     let settings_state = app.state::<AppSettingsState>();
     let current = settings_state.get();
@@ -593,6 +821,8 @@ fn finish_capture(app: &AppHandle, meta: CaptureMetadata, apply_post_capture_act
 
     if should_open_editor {
         focus_main_window(app);
+    } else {
+        deactivate_macos_app_if_background(app);
     }
     let _ = app.emit("capture-ready", meta);
 }
@@ -604,6 +834,7 @@ fn begin_overlay_capture_impl(app: &AppHandle, mode: OverlayMode) -> Result<(), 
 
     let capture_state = app.state::<CaptureState>();
     let was_visible = hide_main_if_visible(app);
+    set_macos_activation_policy(app, false);
     if was_visible {
         let _ = app.emit("capture-cleared", ());
     }
@@ -628,8 +859,13 @@ fn begin_overlay_capture_impl(app: &AppHandle, mode: OverlayMode) -> Result<(), 
         .lock()
         .expect("capture session lock poisoned") = Some(session);
 
+    let cursor_physical = app.cursor_position().ok().map(|pos| (pos.x, pos.y));
+    let focused_monitor_id = pick_focused_monitor_id(&metas, cursor_physical);
+    let mut created_overlays = Vec::with_capacity(metas.len());
+
     for meta in &metas {
         let label = format!("overlay-{}", meta.id);
+        let is_focused = focused_monitor_id.map_or(meta.is_primary, |id| id == meta.id);
         let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
             .title("GodseonSnap Capture")
             .decorations(false)
@@ -639,19 +875,33 @@ fn begin_overlay_capture_impl(app: &AppHandle, mode: OverlayMode) -> Result<(), 
             .skip_taskbar(true)
             .position(meta.logical_x, meta.logical_y)
             .inner_size(meta.logical_width, meta.logical_height)
-            .visible(true)
-            .focused(meta.is_primary);
+            .visible(!cfg!(target_os = "macos"))
+            .focused(is_focused);
 
-        if let Err(err) = builder.build() {
-            close_all_overlay_windows(app);
-            *capture_state
-                .session
-                .lock()
-                .expect("capture session lock poisoned") = None;
-            if was_visible {
-                focus_main_window(app);
+        match builder.build() {
+            Ok(win) => created_overlays.push((win, is_focused)),
+            Err(err) => {
+                close_all_overlay_windows(app);
+                *capture_state
+                    .session
+                    .lock()
+                    .expect("capture session lock poisoned") = None;
+                if was_visible {
+                    focus_main_window(app);
+                }
+                return Err(format!("Failed to open capture overlay window: {err}"));
             }
-            return Err(format!("Failed to open capture overlay window: {err}"));
+        }
+    }
+
+    for (win, is_focused) in &created_overlays {
+        if !*is_focused {
+            present_macos_floating_window(app, win, FloatingWindowRole::CaptureOverlay, false);
+        }
+    }
+    for (win, is_focused) in &created_overlays {
+        if *is_focused {
+            present_macos_floating_window(app, win, FloatingWindowRole::CaptureOverlay, true);
         }
     }
 
@@ -753,6 +1003,7 @@ fn start_delayed_capture_impl(
         .expect("countdown lock poisoned") = Some(initial_countdown.clone());
 
     let _ = hide_main_if_visible(app);
+    set_macos_activation_policy(app, false);
 
     let hud_w = 252.0;
     let hud_h = 92.0;
@@ -768,14 +1019,19 @@ fn start_delayed_capture_impl(
             .skip_taskbar(true)
             .inner_size(hud_w, hud_h)
             .position(hud_x, hud_y)
-            .visible(true);
-    if let Err(err) = hud_builder.build() {
-        *capture_state
-            .countdown
-            .lock()
-            .expect("countdown lock poisoned") = None;
-        focus_main_window(app);
-        return Err(format!("Failed to open countdown HUD window: {err}"));
+            .visible(!cfg!(target_os = "macos"));
+    match hud_builder.build() {
+        Ok(win) => {
+            present_macos_floating_window(app, &win, FloatingWindowRole::FloatingHud, false);
+        }
+        Err(err) => {
+            *capture_state
+                .countdown
+                .lock()
+                .expect("countdown lock poisoned") = None;
+            focus_main_window(app);
+            return Err(format!("Failed to open countdown HUD window: {err}"));
+        }
     }
 
     let app_handle = app.clone();
@@ -1201,6 +1457,8 @@ fn cancel_overlay_capture(app: AppHandle, capture_state: tauri::State<'_, Captur
     };
     if should_restore {
         focus_main_window(&app);
+    } else {
+        deactivate_macos_app_if_background(&app);
     }
 }
 
@@ -1404,11 +1662,16 @@ async fn create_pin_window(app: AppHandle, payload: RawBinaryPayload) -> Result<
         .skip_taskbar(true)
         .inner_size(win_w, win_h)
         .position(offset, offset)
-        .visible(true);
+        .visible(!cfg!(target_os = "macos"));
 
-    if let Err(err) = builder.build() {
-        pin_state.remove(meta.id);
-        return Err(format!("Failed to open pin window: {err}"));
+    match builder.build() {
+        Ok(win) => {
+            present_macos_floating_window(&app, &win, FloatingWindowRole::Pin, false);
+        }
+        Err(err) => {
+            pin_state.remove(meta.id);
+            return Err(format!("Failed to open pin window: {err}"));
+        }
     }
     Ok(meta)
 }
@@ -2177,7 +2440,12 @@ pub fn run() {
                         .close_behavior;
                     if close_behavior == CloseBehavior::Tray {
                         api.prevent_close();
+                        #[cfg(target_os = "macos")]
+                        if window.is_fullscreen().unwrap_or(false) {
+                            let _ = window.set_fullscreen(false);
+                        }
                         let _ = window.hide();
+                        set_macos_activation_policy(window.app_handle(), false);
                     } else {
                         quit_app(window.app_handle());
                     }
@@ -2306,9 +2574,78 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        compute_bottom_right_position, initial_pin_size, resolve_linux_display_server,
-        resolve_post_capture_actions,
+        compute_bottom_right_position, initial_pin_size, pick_focused_monitor_id,
+        resolve_linux_display_server, resolve_post_capture_actions, MonitorSnapshotMeta,
     };
+
+    #[test]
+    fn pick_focused_monitor_id_prefers_cursor_then_primary_then_first() {
+        let primary = MonitorSnapshotMeta {
+            id: 1,
+            name: "Built-in".to_string(),
+            logical_x: 0.0,
+            logical_y: 0.0,
+            logical_width: 1440.0,
+            logical_height: 900.0,
+            pixel_width: 2880,
+            pixel_height: 1800,
+            scale_factor: 2.0,
+            is_primary: true,
+        };
+        let secondary = MonitorSnapshotMeta {
+            id: 2,
+            name: "External".to_string(),
+            logical_x: 1440.0,
+            logical_y: 0.0,
+            logical_width: 1920.0,
+            logical_height: 1080.0,
+            pixel_width: 1920,
+            pixel_height: 1080,
+            scale_factor: 1.0,
+            is_primary: false,
+        };
+
+        let monitors = vec![secondary.clone(), primary.clone()];
+        assert_eq!(pick_focused_monitor_id(&monitors, Some((1500.0, 200.0))), Some(2));
+        assert_eq!(pick_focused_monitor_id(&monitors, Some((500.0, 500.0))), Some(1));
+        assert_eq!(pick_focused_monitor_id(&monitors, Some((9999.0, 9999.0))), Some(1));
+        assert_eq!(pick_focused_monitor_id(&monitors, None), Some(1));
+
+        let no_primary = vec![secondary];
+        assert_eq!(pick_focused_monitor_id(&no_primary, None), Some(2));
+        assert_eq!(pick_focused_monitor_id(&[], None), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_floating_window_config_enables_fullscreen_space_overlay() {
+        use super::{macos_floating_window_config, FloatingWindowRole};
+        use objc2_app_kit::{
+            NSFloatingWindowLevel, NSPopUpMenuWindowLevel, NSScreenSaverWindowLevel,
+            NSWindowCollectionBehavior,
+        };
+
+        let (overlay_level, overlay_behavior) =
+            macos_floating_window_config(FloatingWindowRole::CaptureOverlay);
+        assert_eq!(overlay_level, NSScreenSaverWindowLevel);
+        assert!(overlay_behavior.contains(NSWindowCollectionBehavior::CanJoinAllSpaces));
+        assert!(overlay_behavior.contains(NSWindowCollectionBehavior::FullScreenAuxiliary));
+        assert!(overlay_behavior.contains(NSWindowCollectionBehavior::Stationary));
+        assert!(overlay_behavior.contains(NSWindowCollectionBehavior::IgnoresCycle));
+        assert!(overlay_behavior.contains(NSWindowCollectionBehavior::Auxiliary));
+
+        let (hud_level, hud_behavior) =
+            macos_floating_window_config(FloatingWindowRole::FloatingHud);
+        assert_eq!(hud_level, NSPopUpMenuWindowLevel);
+        assert!(hud_behavior.contains(NSWindowCollectionBehavior::CanJoinAllSpaces));
+        assert!(hud_behavior.contains(NSWindowCollectionBehavior::FullScreenAuxiliary));
+
+        let (pin_level, pin_behavior) = macos_floating_window_config(FloatingWindowRole::Pin);
+        assert_eq!(pin_level, NSFloatingWindowLevel);
+        assert!(pin_behavior.contains(NSWindowCollectionBehavior::CanJoinAllSpaces));
+        assert!(pin_behavior.contains(NSWindowCollectionBehavior::FullScreenAuxiliary));
+        assert!(!pin_behavior.contains(NSWindowCollectionBehavior::Stationary));
+    }
 
     #[test]
     fn post_capture_actions_respect_settings_and_clipboard_open() {
