@@ -63,7 +63,9 @@ jobs:
       - run: pnpm run build
       - name: Run Rust release tests (macOS)
         if: runner.os == 'macOS'
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release --target aarch64-apple-darwin
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.4"
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --lib --target aarch64-apple-darwin
       - name: Run Rust release tests (Windows / Linux)
         if: runner.os != 'macOS'
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --lib

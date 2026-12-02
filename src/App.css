@@ -441,6 +441,7 @@ button.danger-btn:hover:not(:disabled) {
 }
 
 .app-toast {
+  position: relative;
   pointer-events: auto;
   width: fit-content;
   max-width: 100%;
@@ -448,7 +449,7 @@ button.danger-btn:hover:not(:disabled) {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 7px 9px 7px 12px;
+  padding: 8px 34px 8px 12px;
   border-radius: var(--radius-lg);
   background: var(--hud-bg);
   border: 1px solid var(--border-strong);
@@ -482,9 +483,11 @@ button.danger-btn:hover:not(:disabled) {
 }
 
 .app-toast-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
   width: 22px;
   height: 22px;
-  flex-shrink: 0;
   padding: 0;
   background: transparent;
   border-color: transparent;

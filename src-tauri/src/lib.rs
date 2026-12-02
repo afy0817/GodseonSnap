@@ -451,6 +451,7 @@ fn quit_app(app: &AppHandle) {
     app.exit(0);
 }
 
+#[cfg(target_os = "macos")]
 fn has_visible_own_main_window() -> bool {
     let current_pid = std::process::id();
     let Ok(windows) = xcap::Window::all() else {
