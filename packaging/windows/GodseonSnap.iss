@@ -51,7 +51,7 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-english.WebView2Failed=GodseonSnap needs the Microsoft Edge WebView2 Runtime, but it could not be installed automatically. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and start GodseonSnap again.
+WebView2Failed=GodseonSnap needs the Microsoft Edge WebView2 Runtime, but it could not be installed automatically. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and start GodseonSnap again.
 
 [Files]
 Source: "..\..\build\windows\GodseonSnap.exe"; DestDir: "{app}"; Flags: ignoreversion
