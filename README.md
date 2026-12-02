@@ -22,7 +22,7 @@ macOS · Windows · Linux(Ubuntu)용 빠른 화면 캡처 · 주석 편집 · �
 |---|---|---|
 | macOS (Apple Silicon) | `GodseonSnap-<버전>-macos-arm64.dmg` | ad-hoc 서명(공증 전). 처음 열 때 막히면 시스템 설정 → 개인정보 보호 및 보안 → **그래도 열기**, 또는 `xattr -dr com.apple.quarantine /Applications/GodseonSnap.app`. 화면 기록 권한 허용 필요 |
 | Windows 10 / 11 (x64) | `GodseonSnap-<버전>-windows-setup.exe` · `-windows-portable.zip` | 사용자 폴더(`%LOCALAPPDATA%\Programs\GodseonSnap`)에 관리자 권한 없이 설치 |
-| Ubuntu 22.04 / 24.04 (x64) | `GodseonSnap-<버전>-linux-amd64.deb` · `.AppImage` | X11 풀 기능, Wayland는 `xdg-desktop-portal` 폴백(앱 전역 단축키 · 임의 창 좌표 · 항상 위 핀은 Wayland 보안 모델상 제한됨) |
+| Ubuntu 24.04 (x64) | `GodseonSnap-<버전>-linux-amd64.deb` · `.AppImage` | X11 풀 기능, Wayland는 `xdg-desktop-portal` 폴백(앱 전역 단축키 · 임의 창 좌표 · 항상 위 핀은 Wayland 보안 모델상 제한됨) |
 
 ### 2. 화면 녹화용 FFmpeg 설치 (선택)
 

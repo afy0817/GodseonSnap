@@ -7,7 +7,7 @@
 |---|---|
 | macOS (Apple Silicon) | `GodseonSnap-__VERSION__-macos-arm64.dmg` |
 | Windows 10 / 11 (x64) | `GodseonSnap-__VERSION__-windows-setup.exe` (설치) · `-windows-portable.zip` (압축만 풀어 실행) |
-| Ubuntu 22.04 / 24.04 (x64) | `GodseonSnap-__VERSION__-linux-amd64.deb` · `.AppImage` |
+| Ubuntu 24.04 (x64) | `GodseonSnap-__VERSION__-linux-amd64.deb` · `.AppImage` |
 
 ### 안내 · Notes
 

@@ -757,11 +757,20 @@ fn collect_rxing_qrs(gray: &GrayImage, out: &mut Vec<RawQrHit>) {
 }
 
 #[derive(Debug, Clone, Copy)]
+struct FinderTriad {
+    tl: (f64, f64),
+    tr: (f64, f64),
+    bl: (f64, f64),
+    mod_size: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
 struct CandidateBox {
     x: u32,
     y: u32,
     width: u32,
     height: u32,
+    triad: Option<FinderTriad>,
 }
 
 fn boxes_overlap_heavily(ax: u32, ay: u32, aw: u32, ah: u32, bx: u32, by: u32, bw: u32, bh: u32) -> bool {
@@ -860,6 +869,12 @@ fn collect_rxing_finder_candidates(
                     y: y0,
                     width: x1.saturating_sub(x0),
                     height: y1.saturating_sub(y0),
+                    triad: Some(FinderTriad {
+                        tl: (f64::from(tl.x) * scale_x, f64::from(tl.y) * scale_y),
+                        tr: (f64::from(tr.x) * scale_x, f64::from(tr.y) * scale_y),
+                        bl: (f64::from(bl.x) * scale_x, f64::from(bl.y) * scale_y),
+                        mod_size: f64::from(mod_size) * (scale_x + scale_y) * 0.5,
+                    }),
                 },
             );
         }
@@ -902,12 +917,222 @@ fn collect_rqrr_grid_candidates(
                 y: y0,
                 width: x1.saturating_sub(x0),
                 height: y1.saturating_sub(y0),
+                triad: None,
             },
         );
     }
 }
 
-fn decode_unresolved_finder_rois(image: &RgbaImage, gray: &GrayImage, out: &mut Vec<RawQrHit>) {
+fn sample_gray_patch(gray: &GrayImage, cx: f64, cy: f64, radius: i32) -> (f64, u8, u8) {
+    let w = gray.width() as i32;
+    let h = gray.height() as i32;
+    let raw = gray.as_raw();
+    let stride = gray.width() as usize;
+    let ix = cx.round() as i32;
+    let iy = cy.round() as i32;
+    let step = if radius > 5 { 2 } else { 1 };
+
+    let mut sum = 0u64;
+    let mut count = 0u64;
+    let mut min_v = 255u8;
+    let mut max_v = 0u8;
+
+    let mut dy = -radius;
+    while dy <= radius {
+        let py = iy + dy;
+        if py >= 0 && py < h {
+            let row = (py as usize) * stride;
+            let mut dx = -radius;
+            while dx <= radius {
+                let px = ix + dx;
+                if px >= 0 && px < w {
+                    let v = raw[row + px as usize];
+                    sum += u64::from(v);
+                    count += 1;
+                    if v < min_v {
+                        min_v = v;
+                    }
+                    if v > max_v {
+                        max_v = v;
+                    }
+                }
+                dx += step;
+            }
+        }
+        dy += step;
+    }
+
+    if count == 0 {
+        (255.0, 255, 255)
+    } else {
+        (sum as f64 / count as f64, min_v, max_v)
+    }
+}
+
+fn decode_affine_from_triad(
+    gray: &GrayImage,
+    triad: FinderTriad,
+    img_w: u32,
+    img_h: u32,
+    out: &mut Vec<RawQrHit>,
+) {
+    use rxing::common::BitMatrix;
+    use rxing::qrcode::decoder::qrcode_decoder;
+
+    let dist_x = (triad.tr.0 - triad.tl.0).hypot(triad.tr.1 - triad.tl.1);
+    let dist_y = (triad.bl.0 - triad.tl.0).hypot(triad.bl.1 - triad.tl.1);
+    if dist_x < 14.0 || dist_y < 14.0 || triad.mod_size < 1.0 {
+        return;
+    }
+
+    let est_d = ((dist_x + dist_y) / (2.0 * triad.mod_size)).round() as i32 + 7;
+    let d0 = ((est_d - 21 + 2).div_euclid(4) * 4 + 21).clamp(21, 177);
+
+    let mut candidate_dims = Vec::with_capacity(5);
+    for delta in [0, -4, 4, -8, 8] {
+        let d = d0 + delta;
+        if (21..=177).contains(&d) && !candidate_dims.contains(&(d as u32)) {
+            candidate_dims.push(d as u32);
+        }
+    }
+
+    for dim in candidate_dims {
+        let span = f64::from(dim - 7);
+        let ux = (triad.tr.0 - triad.tl.0) / span;
+        let uy = (triad.tr.1 - triad.tl.1) / span;
+        let vx = (triad.bl.0 - triad.tl.0) / span;
+        let vy = (triad.bl.1 - triad.tl.1) / span;
+        let ox = triad.tl.0 - 3.0 * ux - 3.0 * vx;
+        let oy = triad.tl.1 - 3.0 * uy - 3.0 * vy;
+
+        let mod_px = (ux.hypot(uy) + vx.hypot(vy)) * 0.5;
+        let max_radius = (mod_px * 0.36).floor().clamp(0.0, 16.0);
+        let radius = (mod_px * 0.28).round().clamp(0.0, max_radius) as i32;
+
+        let total = (dim * dim) as usize;
+        let mut samples = Vec::with_capacity(total);
+        for row in 0..dim {
+            let rf = f64::from(row);
+            for col in 0..dim {
+                let cf = f64::from(col);
+                let cx = ox + cf * ux + rf * vx;
+                let cy = oy + cf * uy + rf * vy;
+                samples.push(sample_gray_patch(gray, cx, cy, radius));
+            }
+        }
+
+        let dim_usize = dim as usize;
+        let mut center_sum = 0.0;
+        let mut center_cnt = 0.0;
+        let mut ring_sum = 0.0;
+        let mut ring_cnt = 0.0;
+        for (fx, fy) in [(0usize, 0usize), (dim_usize - 7, 0), (0, dim_usize - 7)] {
+            for dr in 1..=5 {
+                for dc in 1..=5 {
+                    let avg = samples[(fy + dr) * dim_usize + (fx + dc)].0;
+                    if (2..=4).contains(&dr) && (2..=4).contains(&dc) {
+                        center_sum += avg;
+                        center_cnt += 1.0;
+                    } else {
+                        ring_sum += avg;
+                        ring_cnt += 1.0;
+                    }
+                }
+            }
+        }
+
+        let center_luma = center_sum / center_cnt;
+        let ring_luma = ring_sum / ring_cnt;
+        if (ring_luma - center_luma).abs() < 15.0 {
+            continue;
+        }
+        let inverted = center_luma > ring_luma;
+        let dark_ref = center_luma.min(ring_luma);
+        let light_ref = center_luma.max(ring_luma);
+        let range = light_ref - dark_ref;
+
+        let modes: [(bool, f64); 6] = [
+            (false, 0.50),
+            (false, 0.65),
+            (false, 0.35),
+            (true, 0.62),
+            (true, 0.78),
+            (true, 0.42),
+        ];
+
+        for (use_extremum, ratio) in modes {
+            let threshold = dark_ref + range * ratio;
+            let Ok(mut bits) = BitMatrix::new(dim, dim) else {
+                continue;
+            };
+            for row in 0..dim {
+                let row_off = (row as usize) * dim_usize;
+                for col in 0..dim {
+                    let (avg, min_v, max_v) = samples[row_off + col as usize];
+                    let val = if use_extremum {
+                        f64::from(if inverted { max_v } else { min_v })
+                    } else {
+                        avg
+                    };
+                    let is_dark = if inverted {
+                        val > threshold
+                    } else {
+                        val < threshold
+                    };
+                    if is_dark {
+                        bits.set(col, row);
+                    }
+                }
+            }
+
+            if let Ok(decoded) = qrcode_decoder::decode_bitmatrix(&bits) {
+                let content = decoded.getText().to_string();
+                if !content.is_empty() {
+                    let x0 = ox
+                        .min(ox + f64::from(dim) * ux)
+                        .min(ox + f64::from(dim) * vx)
+                        .min(ox + f64::from(dim) * (ux + vx))
+                        .floor()
+                        .clamp(0.0, f64::from(img_w.saturating_sub(1))) as u32;
+                    let y0 = oy
+                        .min(oy + f64::from(dim) * uy)
+                        .min(oy + f64::from(dim) * vy)
+                        .min(oy + f64::from(dim) * (uy + vy))
+                        .floor()
+                        .clamp(0.0, f64::from(img_h.saturating_sub(1))) as u32;
+                    let x1 = ox
+                        .max(ox + f64::from(dim) * ux)
+                        .max(ox + f64::from(dim) * vx)
+                        .max(ox + f64::from(dim) * (ux + vx))
+                        .ceil()
+                        .clamp(f64::from(x0.saturating_add(1)), f64::from(img_w)) as u32;
+                    let y1 = oy
+                        .max(oy + f64::from(dim) * uy)
+                        .max(oy + f64::from(dim) * vy)
+                        .max(oy + f64::from(dim) * (uy + vy))
+                        .ceil()
+                        .clamp(f64::from(y0.saturating_add(1)), f64::from(img_h)) as u32;
+
+                    out.push(RawQrHit {
+                        content,
+                        x: x0,
+                        y: y0,
+                        width: x1.saturating_sub(x0).max(1),
+                        height: y1.saturating_sub(y0).max(1),
+                    });
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn decode_unresolved_finder_rois(
+    image: &RgbaImage,
+    gray: &GrayImage,
+    use_macos_vision: bool,
+    out: &mut Vec<RawQrHit>,
+) {
     let img_w = image.width();
     let img_h = image.height();
 
@@ -954,7 +1179,7 @@ fn decode_unresolved_finder_rois(image: &RgbaImage, gray: &GrayImage, out: &mut 
         let before = out.len();
 
         #[cfg(target_os = "macos")]
-        {
+        if use_macos_vision {
             let roi_rgba =
                 imageops::crop_imm(image, cand.x, cand.y, cand.width, cand.height).to_image();
             if let Ok(png_bytes) = crate::capture::encode_png_fast(&roi_rgba) {
@@ -986,6 +1211,14 @@ fn decode_unresolved_finder_rois(image: &RgbaImage, gray: &GrayImage, out: &mut 
                 }
             }
         }
+        #[cfg(not(target_os = "macos"))]
+        let _ = use_macos_vision;
+
+        if out.len() == before
+            && let Some(triad) = cand.triad
+        {
+            decode_affine_from_triad(gray, triad, img_w, img_h, out);
+        }
 
         if out.len() == before {
             run_rxing_pass(&roi_gray, cand.x, cand.y, 1.0, 1.0, img_w, img_h, out);
@@ -1005,7 +1238,7 @@ fn decode_unresolved_finder_rois(image: &RgbaImage, gray: &GrayImage, out: &mut 
     }
 }
 
-pub fn decode_qr_from_rgba(image: &RgbaImage) -> Vec<QrMatch> {
+fn decode_qr_from_rgba_with_options(image: &RgbaImage, use_macos_vision: bool) -> Vec<QrMatch> {
     let img_w = image.width();
     let img_h = image.height();
     if img_w == 0 || img_h == 0 {
@@ -1017,7 +1250,9 @@ pub fn decode_qr_from_rgba(image: &RgbaImage) -> Vec<QrMatch> {
     let gray = rgba_to_luma(image);
 
     #[cfg(target_os = "macos")]
-    collect_macos_vision_qrs(image, &gray, &mut raw_hits);
+    if use_macos_vision {
+        collect_macos_vision_qrs(image, &gray, &mut raw_hits);
+    }
 
     collect_rxing_qrs(&gray, &mut raw_hits);
 
@@ -1042,8 +1277,12 @@ pub fn decode_qr_from_rgba(image: &RgbaImage) -> Vec<QrMatch> {
     }
 
     collect_overlapping_tiles(&gray, &mut raw_hits);
-    decode_unresolved_finder_rois(image, &gray, &mut raw_hits);
+    decode_unresolved_finder_rois(image, &gray, use_macos_vision, &mut raw_hits);
     deduplicate_and_sort_hits(raw_hits)
+}
+
+pub fn decode_qr_from_rgba(image: &RgbaImage) -> Vec<QrMatch> {
+    decode_qr_from_rgba_with_options(image, true)
 }
 
 #[cfg(test)]
@@ -1307,6 +1546,14 @@ mod tests {
         assert_eq!(full_hits[0].content, expected);
         assert!(full_hits[0].is_url);
 
+        let cp_full_hits = decode_qr_from_rgba_with_options(&rgba, false);
+        assert_eq!(
+            cp_full_hits.len(),
+            1,
+            "Expected 1 Google dot logo QR without macOS Vision on original, got: {cp_full_hits:?}"
+        );
+        assert_eq!(cp_full_hits[0].content, expected);
+
         for size in [200u32, 240, 320, 480, 640, 800] {
             let resized = imageops::resize(&rgba, size, size, FilterType::Triangle);
             let hits = decode_qr_from_rgba(&resized);
@@ -1316,6 +1563,14 @@ mod tests {
                 "Expected 1 Google dot logo QR at {size}px, got: {hits:?}"
             );
             assert_eq!(hits[0].content, expected);
+
+            let cp_hits = decode_qr_from_rgba_with_options(&resized, false);
+            assert_eq!(
+                cp_hits.len(),
+                1,
+                "Expected 1 Google dot logo QR without macOS Vision at {size}px, got: {cp_hits:?}"
+            );
+            assert_eq!(cp_hits[0].content, expected);
         }
     }
 
@@ -1352,16 +1607,24 @@ mod tests {
         imageops::overlay(&mut canvas, &google, 860, 70);
         imageops::overlay(&mut canvas, &plain, 520, 560);
 
+        let expected = vec![
+            "https://www.google.co.kr/",
+            "https://www.youtube.com/watch?v=2__b8J3V7YY&list=PLSwjWTK1h-SnU1FJ1OJk5yYWNO0QQ3H1v",
+            "일반 QR 코드",
+        ];
+
         let hits = decode_qr_from_rgba(&canvas);
         let contents: Vec<&str> = hits.iter().map(|h| h.content.as_str()).collect();
         assert_eq!(
-            contents,
-            vec![
-                "https://www.google.co.kr/",
-                "https://www.youtube.com/watch?v=2__b8J3V7YY&list=PLSwjWTK1h-SnU1FJ1OJk5yYWNO0QQ3H1v",
-                "일반 QR 코드",
-            ],
+            contents, expected,
             "Expected all 3 stylized + plain QRs, got: {hits:?}"
+        );
+
+        let cp_hits = decode_qr_from_rgba_with_options(&canvas, false);
+        let cp_contents: Vec<&str> = cp_hits.iter().map(|h| h.content.as_str()).collect();
+        assert_eq!(
+            cp_contents, expected,
+            "Expected all 3 stylized + plain QRs without macOS Vision, got: {cp_hits:?}"
         );
     }
 
@@ -1442,9 +1705,11 @@ mod tests {
             Rgba([3, 199, 90, 255]),
             0.26,
         );
-        let hits = decode_qr_from_rgba(&green_logo);
-        assert_eq!(hits.len(), 1, "green logo QR failed: {hits:?}");
-        assert_eq!(hits[0].content, "https://example.com/brand-green-logo");
+        for use_vision in [true, false] {
+            let hits = decode_qr_from_rgba_with_options(&green_logo, use_vision);
+            assert_eq!(hits.len(), 1, "green logo QR failed (vision={use_vision}): {hits:?}");
+            assert_eq!(hits[0].content, "https://example.com/brand-green-logo");
+        }
 
         // 2) Dot modules + blue brand logo
         let dot_blue_logo = render_stylized_logo_qr(
@@ -1456,9 +1721,11 @@ mod tests {
             Rgba([37, 99, 235, 255]),
             0.24,
         );
-        let hits = decode_qr_from_rgba(&dot_blue_logo);
-        assert_eq!(hits.len(), 1, "dot blue logo QR failed: {hits:?}");
-        assert_eq!(hits[0].content, "https://example.com/dot-blue-badge");
+        for use_vision in [true, false] {
+            let hits = decode_qr_from_rgba_with_options(&dot_blue_logo, use_vision);
+            assert_eq!(hits.len(), 1, "dot blue logo QR failed (vision={use_vision}): {hits:?}");
+            assert_eq!(hits[0].content, "https://example.com/dot-blue-badge");
+        }
 
         // 3) Colored navy foreground + warm cream background + orange logo
         let colored_logo = render_stylized_logo_qr(
@@ -1470,9 +1737,11 @@ mod tests {
             Rgba([249, 115, 22, 255]),
             0.24,
         );
-        let hits = decode_qr_from_rgba(&colored_logo);
-        assert_eq!(hits.len(), 1, "colored logo QR failed: {hits:?}");
-        assert_eq!(hits[0].content, "컬러 로고 QR 테스트 1234");
+        for use_vision in [true, false] {
+            let hits = decode_qr_from_rgba_with_options(&colored_logo, use_vision);
+            assert_eq!(hits.len(), 1, "colored logo QR failed (vision={use_vision}): {hits:?}");
+            assert_eq!(hits[0].content, "컬러 로고 QR 테스트 1234");
+        }
     }
 
     #[test]
