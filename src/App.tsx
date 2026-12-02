@@ -250,12 +250,17 @@ function MainShell() {
       setSettingsOpen(true);
     });
 
+    const unlistenPermissionMissing = listen("screen-capture-permission-missing", () => {
+      setInfo((prev) => (prev ? { ...prev, screenCapturePermission: false } : prev));
+    });
+
     return () => {
       void unlistenReady.then((unlisten) => unlisten());
       void unlistenCleared.then((unlisten) => unlisten());
       void unlistenError.then((unlisten) => unlisten());
       void unlistenRecFinished.then((unlisten) => unlisten());
       void unlistenOpenSettings.then((unlisten) => unlisten());
+      void unlistenPermissionMissing.then((unlisten) => unlisten());
     };
   }, [loadLatestImage, t]);
 
@@ -441,6 +446,13 @@ function MainShell() {
               onClick={() => void handleRequestScreenCapturePermission()}
             >
               {t.banners.requestPermission}
+            </button>
+            <button
+              type="button"
+              className="warning-action-btn secondary"
+              onClick={() => void invoke("relaunch_app")}
+            >
+              {t.banners.restartApp}
             </button>
           </div>
         </div>
@@ -693,7 +705,7 @@ function MainShell() {
         {settingsOpen && settings && (
           <SettingsPanel
             t={t}
-            currentVersion={info?.version ?? "0.1.1"}
+            currentVersion={info?.version ?? "0.1.2"}
             os={info?.os}
             settings={settings}
             autostartEnabled={autostartEnabled}
