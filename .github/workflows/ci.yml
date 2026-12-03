@@ -25,6 +25,8 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      ORT_CACHE_DIR: ${{ github.workspace }}/.ort-cache
     defaults:
       run:
         shell: bash
@@ -48,9 +50,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-          shared-key: "release-v1"
+          shared-key: "release-v2"
           add-job-id-key: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache@v4
+        with:
+          path: .ort-cache
+          key: ort-cache-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Ensure ort-sys cache consistency
+        run: |
+          if [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
+            rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
+          fi
 
       - name: Ensure bundled OCR models exist
         run: |

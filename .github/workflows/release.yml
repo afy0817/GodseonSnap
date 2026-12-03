@@ -16,6 +16,7 @@ jobs:
     runs-on: macos-latest
     env:
       MACOS_SIGN: ${{ secrets.MACOS_CERTIFICATE != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGNING_IDENTITY != '' }}
+      ORT_CACHE_DIR: ${{ github.workspace }}/.ort-cache
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
@@ -29,9 +30,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-          shared-key: "release-v1"
+          shared-key: "release-v2"
           add-job-id-key: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache@v4
+        with:
+          path: .ort-cache
+          key: ort-cache-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Ensure ort-sys cache consistency
+        run: |
+          if [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
+            rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
+          fi
       - name: Ensure bundled OCR models exist
         run: |
           if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
@@ -108,6 +118,7 @@ jobs:
       actions: read
     env:
       SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+      ORT_CACHE_DIR: ${{ github.workspace }}/.ort-cache
     defaults:
       run:
         shell: bash
@@ -122,9 +133,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-          shared-key: "release-v1"
+          shared-key: "release-v2"
           add-job-id-key: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache@v4
+        with:
+          path: .ort-cache
+          key: ort-cache-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Ensure ort-sys cache consistency
+        run: |
+          if [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
+            rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
+          fi
       - name: Ensure bundled OCR models exist
         run: |
           if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
@@ -238,6 +258,8 @@ jobs:
 
   linux:
     runs-on: ubuntu-24.04
+    env:
+      ORT_CACHE_DIR: ${{ github.workspace }}/.ort-cache
     steps:
       - uses: actions/checkout@v7
       - name: Check tag matches app version
@@ -267,9 +289,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-          shared-key: "release-v1"
+          shared-key: "release-v2"
           add-job-id-key: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache@v4
+        with:
+          path: .ort-cache
+          key: ort-cache-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Ensure ort-sys cache consistency
+        run: |
+          if [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
+            rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
+          fi
       - name: Ensure bundled OCR models exist
         run: |
           if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
