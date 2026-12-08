@@ -204,11 +204,12 @@ function MainShell() {
     let cancelled = false;
 
     async function bootstrap() {
-      const [appInfo, loadedSettings, status, latestMeta] = await Promise.all([
+      const [appInfo, loadedSettings, status, latestMeta, shouldOpenSettings] = await Promise.all([
         invoke<AppInfo>("app_info"),
         invoke<Settings>("get_settings"),
         invoke<ShortcutStatus>("get_shortcut_status"),
         invoke<CaptureMetadata | null>("get_latest_capture_meta"),
+        invoke<boolean>("take_pending_open_settings"),
       ]);
       if (cancelled) return;
 
@@ -216,6 +217,9 @@ function MainShell() {
       setSettings(loadedSettings);
       setDelaySeconds(loadedSettings.delaySeconds);
       setShortcutStatus(status);
+      if (shouldOpenSettings) {
+        setSettingsOpen(true);
+      }
 
       if (latestMeta) {
         void loadLatestImage(latestMeta);
@@ -285,6 +289,7 @@ function MainShell() {
     });
 
     const unlistenOpenSettings = listen("open-settings", () => {
+      void invoke<boolean>("take_pending_open_settings").catch(() => {});
       setSettingsOpen(true);
     });
 
@@ -408,7 +413,7 @@ function MainShell() {
           <span className="brand-mark">
             <BrandMarkIcon size={15} />
           </span>
-          <h1>GodseonSnap</h1>
+          <h1>Godseon Snap</h1>
           {info && (
             <span className="badge">
               v{info.version} · {formatPlatformLabel(info)}

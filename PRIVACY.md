@@ -1,12 +1,12 @@
-# GodseonSnap 개인정보처리방침
+# Godseon Snap 개인정보처리방침
 
 시행일: 2026-12-01
 
-GodseonSnap은 화면 캡처 · 주석 편집 · 로컬 OCR(한국어 · 영어) · QR 코드 인식 · 화면 녹화(MP4 · GIF · WebM)를 수행하는 크로스플랫폼 데스크톱 프로그램입니다.
+Godseon Snap은 화면 캡처 · 주석 편집 · 로컬 OCR(한국어 · 영어) · QR 코드 인식 · 화면 녹화(MP4 · GIF · WebM)를 수행하는 크로스플랫폼 데스크톱 프로그램입니다.
 
 ## 네트워크로 보내는 정보
 
-- GodseonSnap은 **캡처 이미지 · 녹화 영상 · OCR 텍스트 · QR 코드 내용 · 사용 정보를 네트워크로 보내지 않습니다.**
+- Godseon Snap은 **캡처 이미지 · 녹화 영상 · OCR 텍스트 · QR 코드 내용 · 사용 정보를 네트워크로 보내지 않습니다.**
 - OCR 텍스트 인식(번들된 PaddleOCR/RapidOCR ONNX 모델)과 QR 코드 디코딩은 모두 사용자 컴퓨터 안에서 완전히 오프라인으로 처리됩니다.
 - 화면 녹화 인코딩은 사용자 컴퓨터에 설치된 FFmpeg로만 처리되며, 개발자나 외부 서버로 전송되지 않습니다.
 - 사용 통계, 광고, 분석 · 추적 도구, 자동 오류 보고 전송이 없습니다.
@@ -34,7 +34,7 @@ GitHub 저장소의 Issues로 문의하세요.
 
 Effective: 2026-12-01
 
-GodseonSnap is a cross-platform desktop application for screen capture, image annotation, offline OCR (Korean and English), QR code decoding, and screen recording (MP4, GIF, WebM).
+Godseon Snap is a cross-platform desktop application for screen capture, image annotation, offline OCR (Korean and English), QR code decoding, and screen recording (MP4, GIF, WebM).
 
 - **No screenshots, recordings, OCR text, QR contents, or usage telemetry are sent over the network.**
 - OCR (using bundled PaddleOCR/RapidOCR ONNX models) and QR code decoding run completely offline on your computer.

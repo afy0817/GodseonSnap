@@ -113,7 +113,7 @@ pub fn parse_deep_link(raw: &str, default_delay_seconds: u32) -> Result<DeepLink
         ["record", "window"] => Ok(DeepLinkAction::RecordWindow),
         ["record", "pause"] => Ok(DeepLinkAction::RecordTogglePause),
         ["record", "stop"] => Ok(DeepLinkAction::RecordStop),
-        _ => Err(format!("Unknown GodseonSnap URL action: '{raw}'")),
+        _ => Err(format!("Unknown Godseon Snap URL action: '{raw}'")),
     }
 }
 

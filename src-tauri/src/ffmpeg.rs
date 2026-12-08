@@ -73,6 +73,23 @@ type CapabilityCacheKey = (PathBuf, Option<SystemTime>);
 static CAPABILITIES_CACHE: OnceLock<Mutex<HashMap<CapabilityCacheKey, FfmpegCapabilities>>> =
     OnceLock::new();
 
+fn platform_h264_candidates() -> &'static [&'static str] {
+    if cfg!(target_os = "macos") {
+        &["libx264", "h264_videotoolbox", "libopenh264"]
+    } else if cfg!(windows) {
+        &[
+            "libx264",
+            "h264_nvenc",
+            "h264_qsv",
+            "h264_amf",
+            "h264_mf",
+            "libopenh264",
+        ]
+    } else {
+        &["libx264", "h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"]
+    }
+}
+
 fn platform_h265_candidates() -> &'static [&'static str] {
     if cfg!(target_os = "macos") {
         &["hevc_videotoolbox", "libx265"]
@@ -83,12 +100,50 @@ fn platform_h265_candidates() -> &'static [&'static str] {
     }
 }
 
+fn encoder_pixel_format(encoder: &str) -> &'static str {
+    if matches!(encoder, "hevc_qsv" | "hevc_mf" | "h264_qsv" | "h264_mf") {
+        "nv12"
+    } else {
+        "yuv420p"
+    }
+}
+
 pub fn exe_name(base: &str) -> String {
     if cfg!(windows) {
         format!("{base}.exe")
     } else {
         base.to_string()
     }
+}
+
+#[cfg(windows)]
+fn collect_winget_ffmpeg_dirs(local_app_data: &Path) -> Vec<PathBuf> {
+    let packages_dir = local_app_data.join("Microsoft").join("WinGet").join("Packages");
+    let Ok(entries) = std::fs::read_dir(packages_dir) else {
+        return Vec::new();
+    };
+    let mut dirs = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if !name.contains("ffmpeg") {
+            continue;
+        }
+        let pkg_dir = entry.path();
+        let direct_bin = pkg_dir.join("bin");
+        if direct_bin.is_dir() {
+            dirs.push(direct_bin);
+        }
+        if let Ok(sub_entries) = std::fs::read_dir(&pkg_dir) {
+            for sub in sub_entries.flatten() {
+                let nested_bin = sub.path().join("bin");
+                if nested_bin.is_dir() {
+                    dirs.push(nested_bin);
+                }
+            }
+        }
+    }
+    dirs.sort();
+    dirs
 }
 
 pub fn candidate_dirs() -> Vec<PathBuf> {
@@ -102,12 +157,15 @@ pub fn candidate_dirs() -> Vec<PathBuf> {
         dirs.push("/opt/local/bin".into());
     } else if cfg!(windows) {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let local_path = PathBuf::from(local);
             dirs.push(
-                PathBuf::from(local)
+                local_path
                     .join("Microsoft")
                     .join("WinGet")
                     .join("Links"),
             );
+            #[cfg(windows)]
+            dirs.extend(collect_winget_ffmpeg_dirs(&local_path));
         }
         if let Some(home) = std::env::var_os("USERPROFILE") {
             dirs.push(PathBuf::from(home).join("scoop").join("shims"));
@@ -115,6 +173,8 @@ pub fn candidate_dirs() -> Vec<PathBuf> {
         if let Some(data) = std::env::var_os("ProgramData") {
             dirs.push(PathBuf::from(data).join("chocolatey").join("bin"));
         }
+        dirs.push(PathBuf::from(r"C:\ffmpeg\bin"));
+        dirs.push(PathBuf::from(r"C:\Program Files\ffmpeg\bin"));
     } else {
         dirs.push("/usr/bin".into());
         dirs.push("/usr/local/bin".into());
@@ -195,6 +255,74 @@ pub fn parse_encoders_output(stdout: &str) -> FfmpegCapabilities {
     }
 }
 
+fn append_h264_encoder_args(args: &mut Vec<String>, encoder: &str, is_gif_intermediate: bool) {
+    args.extend(["-c:v".to_string(), encoder.to_string()]);
+    match encoder {
+        "libx264" => {
+            args.extend([
+                "-preset".to_string(),
+                "veryfast".to_string(),
+                "-crf".to_string(),
+                if is_gif_intermediate {
+                    "18".to_string()
+                } else {
+                    "23".to_string()
+                },
+            ]);
+        }
+        "h264_nvenc" => {
+            args.extend([
+                "-preset".to_string(),
+                "p4".to_string(),
+                "-rc".to_string(),
+                "vbr".to_string(),
+                "-cq".to_string(),
+                if is_gif_intermediate {
+                    "18".to_string()
+                } else {
+                    "23".to_string()
+                },
+                "-b:v".to_string(),
+                "0".to_string(),
+            ]);
+        }
+        "h264_qsv" => {
+            args.extend([
+                "-preset".to_string(),
+                "veryfast".to_string(),
+                "-global_quality".to_string(),
+                if is_gif_intermediate {
+                    "18".to_string()
+                } else {
+                    "23".to_string()
+                },
+            ]);
+        }
+        "h264_amf" => {
+            let qp = if is_gif_intermediate { "18" } else { "23" };
+            args.extend([
+                "-quality".to_string(),
+                "speed".to_string(),
+                "-rc".to_string(),
+                "cqp".to_string(),
+                "-qp_i".to_string(),
+                qp.to_string(),
+                "-qp_p".to_string(),
+                qp.to_string(),
+            ]);
+        }
+        "h264_mf" => {
+            args.extend([
+                "-rate_control".to_string(),
+                "quality".to_string(),
+                "-quality".to_string(),
+                "75".to_string(),
+            ]);
+        }
+        _ => {}
+    }
+}
+
 fn append_h265_encoder_args(args: &mut Vec<String>, encoder: &str) {
     args.extend(["-c:v".to_string(), encoder.to_string()]);
     match encoder {
@@ -258,7 +386,7 @@ fn append_h265_encoder_args(args: &mut Vec<String>, encoder: &str) {
     }
 }
 
-fn probe_h265_encoder_usable(ffmpeg_path: &Path, encoder: &str) -> bool {
+fn probe_encoder_usable(ffmpeg_path: &Path, encoder: &str, is_h265: bool) -> bool {
     const PROBE_SIZE: u32 = 256;
     let mut args = vec![
         "-hide_banner".to_string(),
@@ -277,10 +405,14 @@ fn probe_h265_encoder_usable(ffmpeg_path: &Path, encoder: &str) -> bool {
         "-frames:v".to_string(),
         "1".to_string(),
     ];
-    append_h265_encoder_args(&mut args, encoder);
+    if is_h265 {
+        append_h265_encoder_args(&mut args, encoder);
+    } else {
+        append_h264_encoder_args(&mut args, encoder, false);
+    }
     args.extend([
         "-pix_fmt".to_string(),
-        "yuv420p".to_string(),
+        encoder_pixel_format(encoder).to_string(),
         "-f".to_string(),
         "null".to_string(),
         "-".to_string(),
@@ -329,12 +461,21 @@ fn detect_capabilities(ffmpeg_path: &Path) -> FfmpegCapabilities {
             let stdout = String::from_utf8_lossy(&out.stdout);
             let names = parse_encoder_names(&stdout);
             let mut caps = parse_encoders_output(&stdout);
+            caps.h264_encoder = platform_h264_candidates()
+                .iter()
+                .copied()
+                .find(|&encoder| {
+                    names.contains(encoder)
+                        && (matches!(encoder, "libx264" | "libopenh264")
+                            || probe_encoder_usable(ffmpeg_path, encoder, false))
+                })
+                .map(str::to_string);
             caps.h265_encoder = platform_h265_candidates()
                 .iter()
                 .copied()
                 .find(|&encoder| {
                     names.contains(encoder)
-                        && (encoder == "libx265" || probe_h265_encoder_usable(ffmpeg_path, encoder))
+                        && (encoder == "libx265" || probe_encoder_usable(ffmpeg_path, encoder, true))
                 })
                 .map(str::to_string);
             caps
@@ -416,13 +557,12 @@ pub fn locate_ffmpeg(custom_path: Option<&str>) -> FfmpegStatus {
     }
 }
 
-pub fn build_video_pipe_args(
+fn build_video_pipe_args_without_output(
     capabilities: &FfmpegCapabilities,
     width: u32,
     height: u32,
     fps: u32,
     format: RecordingFormat,
-    output_path: &Path,
 ) -> Result<Vec<String>, String> {
     let mut args = vec![
         "-y".to_string(),
@@ -448,22 +588,10 @@ pub fn build_video_pipe_args(
                 .h264_encoder
                 .as_deref()
                 .ok_or_else(|| "Installed FFmpeg does not have an H.264 encoder".to_string())?;
-            args.extend(["-c:v".to_string(), encoder.to_string()]);
-            if encoder == "libx264" {
-                args.extend([
-                    "-preset".to_string(),
-                    "veryfast".to_string(),
-                    "-crf".to_string(),
-                    if format == RecordingFormat::Gif {
-                        "18".to_string()
-                    } else {
-                        "23".to_string()
-                    },
-                ]);
-            }
+            append_h264_encoder_args(&mut args, encoder, format == RecordingFormat::Gif);
             args.extend([
                 "-pix_fmt".to_string(),
-                "yuv420p".to_string(),
+                encoder_pixel_format(encoder).to_string(),
                 "-movflags".to_string(),
                 "+faststart".to_string(),
             ]);
@@ -478,7 +606,7 @@ pub fn build_video_pipe_args(
                 "-tag:v".to_string(),
                 "hvc1".to_string(),
                 "-pix_fmt".to_string(),
-                "yuv420p".to_string(),
+                encoder_pixel_format(encoder).to_string(),
                 "-movflags".to_string(),
                 "+faststart".to_string(),
             ]);
@@ -507,6 +635,19 @@ pub fn build_video_pipe_args(
         }
     }
 
+    Ok(args)
+}
+
+#[cfg(test)]
+pub fn build_video_pipe_args(
+    capabilities: &FfmpegCapabilities,
+    width: u32,
+    height: u32,
+    fps: u32,
+    format: RecordingFormat,
+    output_path: &Path,
+) -> Result<Vec<String>, String> {
+    let mut args = build_video_pipe_args_without_output(capabilities, width, height, fps, format)?;
     args.push(output_path.display().to_string());
     Ok(args)
 }
@@ -520,9 +661,10 @@ pub fn spawn_video_pipe_encoder(
     format: RecordingFormat,
     output_path: &Path,
 ) -> Result<Child, String> {
-    let args = build_video_pipe_args(capabilities, width, height, fps, format, output_path)?;
+    let args = build_video_pipe_args_without_output(capabilities, width, height, fps, format)?;
     let mut cmd = Command::new(ffmpeg_path);
     cmd.args(&args)
+        .arg(output_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -714,6 +856,38 @@ mod tests {
         assert!(sw_args.windows(2).any(|pair| pair == ["-c:v", "libx265"]));
         assert!(sw_args.windows(2).any(|pair| pair == ["-preset", "ultrafast"]));
         assert!(sw_args.windows(2).any(|pair| pair == ["-tag:v", "hvc1"]));
+
+        let qsv_caps = FfmpegCapabilities {
+            h265_encoder: Some("hevc_qsv".to_string()),
+            ..FfmpegCapabilities::default()
+        };
+        let qsv_args = build_video_pipe_args(
+            &qsv_caps,
+            1920,
+            1080,
+            30,
+            RecordingFormat::Mp4H265,
+            Path::new("out.mp4"),
+        )
+        .expect("qsv args");
+        assert!(qsv_args.windows(2).any(|pair| pair == ["-pix_fmt", "nv12"]));
+
+        let nvenc_h264 = FfmpegCapabilities {
+            h264_encoder: Some("h264_nvenc".to_string()),
+            ..FfmpegCapabilities::default()
+        };
+        let nvenc_args = build_video_pipe_args(
+            &nvenc_h264,
+            1920,
+            1080,
+            30,
+            RecordingFormat::Mp4,
+            Path::new("out.mp4"),
+        )
+        .expect("nvenc h264 args");
+        assert!(nvenc_args.windows(2).any(|pair| pair == ["-c:v", "h264_nvenc"]));
+        assert!(nvenc_args.windows(2).any(|pair| pair == ["-cq", "23"]));
+        assert!(nvenc_args.windows(2).any(|pair| pair == ["-pix_fmt", "yuv420p"]));
     }
 
     #[test]

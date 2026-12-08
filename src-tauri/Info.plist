@@ -2,9 +2,37 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleName</key>
+  <string>Godseon Snap</string>
+  <key>CFBundleDisplayName</key>
+  <string>Godseon Snap</string>
+  <key>CFBundleGetInfoString</key>
+  <string>Godseon Snap — 스크린샷 캡처, 주석 편집, 오프라인 OCR, QR, 화면 녹화 (Screenshot, Annotation, OCR, QR, Screen Recorder)</string>
+  <key>MDItemKeywords</key>
+  <array>
+    <string>Snap</string>
+    <string>Screenshot</string>
+    <string>Screen Capture</string>
+    <string>Screen Recorder</string>
+    <string>Annotation</string>
+    <string>OCR</string>
+    <string>QR</string>
+    <string>Godseon Snap</string>
+    <string>GodseonSnap</string>
+    <string>갓선 스냅</string>
+    <string>갓선스냅</string>
+    <string>스크린샷</string>
+    <string>캡처</string>
+    <string>화면 캡처</string>
+    <string>녹화</string>
+    <string>화면 녹화</string>
+    <string>주석</string>
+    <string>텍스트 인식</string>
+    <string>큐알</string>
+  </array>
   <key>NSMicrophoneUsageDescription</key>
-  <string>GodseonSnap needs microphone access to record microphone or audio input alongside screen recordings.</string>
+  <string>Godseon Snap needs microphone access to record microphone or audio input alongside screen recordings.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>GodseonSnap needs Screen Recording permission to capture screenshots and record your screen.</string>
+  <string>Godseon Snap needs Screen Recording permission to capture screenshots and record your screen.</string>
 </dict>
 </plist>

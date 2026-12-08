@@ -651,7 +651,7 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
     },
     banners: {
       macosPermission:
-        "macOS Screen Recording permission is required. If already enabled after an update, remove GodseonSnap with '-' and add it again, then restart the app.",
+        "macOS Screen Recording permission is required. If already enabled after an update, remove Godseon Snap with '-' and add it again, then restart the app.",
       requestPermission: "Open Settings",
       restartApp: "Restart App",
       waylandNotice:
@@ -864,7 +864,7 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       langEn: "English",
       autostart: "Launch at login",
       autostartHint:
-        "Start GodseonSnap in the background tray/menu bar when you sign in. Changes apply immediately.",
+        "Start Godseon Snap in the background tray/menu bar when you sign in. Changes apply immediately.",
       trayResidentHint:
         "Closing the window keeps the app in the tray/menu bar. Use the tray menu to quit completely.",
       sectionUpdate: "App Updates",

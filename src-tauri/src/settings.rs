@@ -171,9 +171,24 @@ pub fn save_settings(config_dir: &Path, settings: &Settings) -> Result<(), Strin
         .map_err(|err| format!("Failed to serialize settings: {err}"))?;
     fs::write(&tmp_path, json)
         .map_err(|err| format!("Failed to write temp settings {}: {err}", tmp_path.display()))?;
-    fs::rename(&tmp_path, &path)
-        .map_err(|err| format!("Failed to replace settings {}: {err}", path.display()))?;
-    Ok(())
+    let attempts = if cfg!(target_os = "windows") { 4 } else { 1 };
+    let mut last_err = None;
+    for attempt in 0..attempts {
+        match fs::rename(&tmp_path, &path) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last_err = Some(err);
+                if attempt + 1 < attempts {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            }
+        }
+    }
+    Err(format!(
+        "Failed to replace settings {}: {}",
+        path.display(),
+        last_err.expect("rename failed without error")
+    ))
 }
 
 pub fn normalize_delay_seconds(seconds: u32) -> u32 {

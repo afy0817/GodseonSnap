@@ -151,6 +151,21 @@ export interface ShortcutKeyInput {
 }
 
 const MODIFIER_KEYS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph"]);
+const STANDALONE_KEY_TOKENS = new Set([
+  "PrintScreen",
+  "F1",
+  "F2",
+  "F3",
+  "F4",
+  "F5",
+  "F6",
+  "F7",
+  "F8",
+  "F9",
+  "F10",
+  "F11",
+  "F12",
+]);
 
 export function formatAcceleratorFromKeyInput(
   input: ShortcutKeyInput,
@@ -171,6 +186,16 @@ export function formatAcceleratorFromKeyInput(
     if (input.altKey) {
       modifiers.push("Option");
     }
+  } else if (os === "windows" || os === "linux") {
+    if (input.ctrlKey) {
+      modifiers.push("Ctrl");
+    }
+    if (input.metaKey) {
+      modifiers.push("Super");
+    }
+    if (input.altKey) {
+      modifiers.push("Alt");
+    }
   } else {
     if (input.metaKey || input.ctrlKey) {
       modifiers.push("CommandOrControl");
@@ -182,18 +207,21 @@ export function formatAcceleratorFromKeyInput(
   if (input.shiftKey) {
     modifiers.push("Shift");
   }
-  if (modifiers.length === 0) {
-    return null;
-  }
 
   const keyToken = normalizeKeyToken(input.code, input.key);
   if (!keyToken) {
     return null;
   }
-  return [...modifiers, keyToken].join("+");
+  if (modifiers.length === 0 && !STANDALONE_KEY_TOKENS.has(keyToken)) {
+    return null;
+  }
+  return modifiers.length > 0 ? [...modifiers, keyToken].join("+") : keyToken;
 }
 
 function normalizeKeyToken(code: string, key: string): string | null {
+  if (code === "PrintScreen" || key === "PrintScreen") {
+    return "PrintScreen";
+  }
   if (code.startsWith("Digit") && code.length === 6) {
     return code.slice(5);
   }
@@ -217,8 +245,6 @@ function normalizeKeyToken(code: string, key: string): string | null {
       return "BracketLeft";
     case "BracketRight":
       return "BracketRight";
-    case "PrintScreen":
-      return "PrintScreen";
     default:
       return null;
   }

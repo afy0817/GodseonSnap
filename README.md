@@ -1,4 +1,4 @@
-# GodseonSnap
+# Godseon Snap
 
 [English](README.en.md)
 
@@ -36,13 +36,13 @@ Raycast · Alfred · macOS 단축어 · 셸 스크립트에서 `godseonsnap://` 
 
 | OS | 파일 | 안내 |
 |---|---|---|
-| macOS (Apple Silicon) | `GodseonSnap-<버전>-macos-arm64.dmg` | ad-hoc 서명(공증 전). 처음 열 때 막히면 시스템 설정 → 개인정보 보호 및 보안 → **그래도 열기**, 또는 `xattr -dr com.apple.quarantine /Applications/GodseonSnap.app`. 화면 기록 권한 허용 필요 |
+| macOS (Apple Silicon) | `GodseonSnap-<버전>-macos-arm64.dmg` | 고정 자체 서명(공증 전). 처음 열 때 막히면 시스템 설정 → 개인정보 보호 및 보안 → **그래도 열기**, 또는 `xattr -dr com.apple.quarantine "/Applications/Godseon Snap.app"`. 화면 기록 권한 허용 필요 |
 | Windows 10 / 11 (x64) | `GodseonSnap-<버전>-windows-setup.exe` · `-windows-portable.zip` | 사용자 폴더(`%LOCALAPPDATA%\Programs\GodseonSnap`)에 관리자 권한 없이 설치 |
 | Ubuntu 24.04 (x64) | `GodseonSnap-<버전>-linux-amd64.deb` · `.AppImage` | X11 풀 기능, Wayland는 `xdg-desktop-portal` 폴백(앱 전역 단축키 · 임의 창 좌표 · 항상 위 핀은 Wayland 보안 모델상 제한됨) |
 
 ### 2. 화면 녹화용 FFmpeg 설치 (선택)
 
-GodseonSnap은 FFmpeg를 동봉하지 않습니다. 스틸 캡처 · 주석 편집 · OCR · QR 인식은 FFmpeg 없이도 바로 동작하며, 화면 녹화를 사용할 때만 시스템에 설치된 FFmpeg를 자동 탐색합니다.
+Godseon Snap은 FFmpeg를 동봉하지 않습니다. 스틸 캡처 · 주석 편집 · OCR · QR 인식은 FFmpeg 없이도 바로 동작하며, 화면 녹화를 사용할 때만 시스템에 설치된 FFmpeg를 자동 탐색합니다.
 
 - macOS: `brew install ffmpeg`
 - Windows: `winget install --id Gyan.FFmpeg -e`
@@ -68,7 +68,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - 이 저장소의 소스에서 GitHub Actions가 빌드한 파일만 서명하며, 각 릴리즈의 서명 요청은 승인자가 직접 승인합니다.
 - Committers and reviewers: [afy0817](https://github.com/afy0817)
 - Approvers: [afy0817](https://github.com/afy0817)
-- Privacy: GodseonSnap은 캡처 이미지 · 녹화 영상 · OCR 텍스트 · 사용 정보를 네트워크로 보내지 않습니다. 앱을 켤 때 GitHub에 새 버전이 있는지만 한 번 묻습니다(설정에서 끌 수 있음) — [개인정보처리방침](PRIVACY.md).
+- Privacy: Godseon Snap은 캡처 이미지 · 녹화 영상 · OCR 텍스트 · 사용 정보를 네트워크로 보내지 않습니다. 앱을 켤 때 GitHub에 새 버전이 있는지만 한 번 묻습니다(설정에서 끌 수 있음) — [개인정보처리방침](PRIVACY.md).
 
 ## 라이선스
 

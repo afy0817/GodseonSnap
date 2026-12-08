@@ -38,7 +38,7 @@ import {
 import { clamp, normalizeRect, rgbToHex, type ResizeHandle } from "../overlayMath";
 import { invokeBinary } from "../ipcBinary";
 import type { UiMessages } from "../i18n";
-import type { CaptureMetadata, OcrOutputResult, QrMatch, Settings } from "../types";
+import type { CaptureMetadata, OcrOutputResult, PreparedDragFiles, QrMatch, Settings } from "../types";
 import EditorToolbar from "./EditorToolbar";
 import { CopyIcon, QrCodeIcon, ScanTextIcon } from "./Icons";
 import { ExpandPopover, ResizePopover } from "./TransformPopover";
@@ -636,10 +636,10 @@ export default function EditorCanvas({
     setBusy(true);
     try {
       const { bytes } = await exportFinalPng();
-      const filePath = await invokeBinary<string>("prepare_drag_file", bytes, {
+      const prepared = await invokeBinary<PreparedDragFiles>("prepare_drag_file", bytes, {
         sourceName: captureMeta.sourceName,
       });
-      await startDrag({ item: [filePath], icon: filePath });
+      await startDrag({ item: [prepared.filePath], icon: prepared.iconPath });
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : String(err));
     } finally {

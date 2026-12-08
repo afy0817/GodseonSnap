@@ -191,4 +191,14 @@ mod tests {
         assert!(should_trigger(ShortcutState::Pressed));
         assert!(!should_trigger(ShortcutState::Released));
     }
+
+    #[test]
+    fn windows_special_and_super_shortcuts_parse_cleanly() {
+        for raw in ["PrintScreen", "Super+Shift+1", "Ctrl+Shift+1", "F9"] {
+            assert!(
+                raw.parse::<Shortcut>().is_ok(),
+                "Shortcut {raw} failed to parse"
+            );
+        }
+    }
 }

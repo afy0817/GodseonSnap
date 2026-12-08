@@ -1,14 +1,15 @@
-use crate::capture::encode_png_default;
+use crate::capture::{encode_png_default, encode_png_fast, with_clipboard_write_retry};
 #[cfg(not(target_os = "macos"))]
 use crate::capture::write_image_to_clipboard;
 #[cfg(target_os = "macos")]
 use crate::capture::write_png_bytes_to_clipboard;
 use crate::settings::ImageFormatSetting;
-use arboard::Clipboard;
 use chrono::Local;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::webp::WebPEncoder;
+use image::imageops::{self, FilterType as ResizeFilter};
 use image::{ColorType, ImageEncoder, ImageFormat, RgbImage, RgbaImage};
+use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -102,6 +103,43 @@ pub fn save_png_bytes_to_path(
     fs::write(path, encoded).map_err(|err| format!("Failed to save {}: {err}", path.display()))
 }
 
+fn is_windows_reserved_filename(stem: &str) -> bool {
+    let base = stem.split('.').next().unwrap_or(stem);
+    matches!(
+        base.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+fn escape_windows_reserved_filename(stem: &str) -> String {
+    match stem.split_once('.') {
+        Some((base, rest)) if is_windows_reserved_filename(base) => format!("{base}_.{rest}"),
+        None if is_windows_reserved_filename(stem) => format!("{stem}_"),
+        _ => stem.to_string(),
+    }
+}
+
 pub fn sanitize_filename_segment(raw: &str) -> String {
     let mut out = String::new();
     let mut last_was_sep = false;
@@ -123,7 +161,8 @@ pub fn sanitize_filename_segment(raw: &str) -> String {
     if collapsed.is_empty() {
         "capture".to_string()
     } else {
-        collapsed.chars().take(48).collect()
+        let truncated: String = collapsed.chars().take(48).collect();
+        escape_windows_reserved_filename(&truncated)
     }
 }
 
@@ -183,18 +222,39 @@ pub fn copy_png_bytes_to_clipboard(png_bytes: &[u8]) -> Result<(), String> {
 }
 
 pub fn write_text_to_clipboard(text: &str) -> Result<(), String> {
-    let mut clipboard =
-        Clipboard::new().map_err(|err| format!("Failed to access clipboard: {err}"))?;
-    clipboard
-        .set_text(text.to_string())
-        .map_err(|err| format!("Failed to copy text to clipboard: {err}"))
+    with_clipboard_write_retry(|clipboard| {
+        clipboard
+            .set_text(text.to_string())
+            .map_err(|err| format!("Failed to copy text to clipboard: {err}"))
+    })
 }
 
-pub fn prepare_drag_png_file(
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedDragFiles {
+    pub file_path: String,
+    pub icon_path: String,
+}
+
+fn build_drag_thumbnail_png(png_bytes: &[u8]) -> Option<Vec<u8>> {
+    const MAX_ICON_SIDE: u32 = 128;
+    let rgba = decode_png_bytes(png_bytes).ok()?;
+    let max_dim = rgba.width().max(rgba.height());
+    if max_dim <= MAX_ICON_SIDE {
+        return None;
+    }
+    let scale = f64::from(MAX_ICON_SIDE) / f64::from(max_dim);
+    let thumb_w = (f64::from(rgba.width()) * scale).round().max(1.0) as u32;
+    let thumb_h = (f64::from(rgba.height()) * scale).round().max(1.0) as u32;
+    let resized = imageops::resize(&rgba, thumb_w, thumb_h, ResizeFilter::Triangle);
+    encode_png_fast(&resized).ok()
+}
+
+pub fn prepare_drag_png_with_icon(
     cache_dir: &Path,
     png_bytes: &[u8],
     source_name: &str,
-) -> Result<PathBuf, String> {
+) -> Result<PreparedDragFiles, String> {
     let drag_dir = cache_dir.join("drag");
     fs::create_dir_all(&drag_dir)
         .map_err(|err| format!("Failed to create drag cache dir {}: {err}", drag_dir.display()))?;
@@ -206,8 +266,8 @@ pub fn prepare_drag_png_file(
             .filter(|path| path.is_file())
             .collect();
         files.sort();
-        if files.len() > 8 {
-            for old in &files[..files.len() - 8] {
+        if files.len() > 16 {
+            for old in &files[..files.len() - 16] {
                 let _ = fs::remove_file(old);
             }
         }
@@ -221,10 +281,25 @@ pub fn prepare_drag_png_file(
         &now.format("%Y%m%d").to_string(),
         &now.format("%H%M%S").to_string(),
     );
-    let path = drag_dir.join(format!("{stem}.png"));
-    fs::write(&path, png_bytes)
-        .map_err(|err| format!("Failed to write drag file {}: {err}", path.display()))?;
-    Ok(path)
+    let file_path = drag_dir.join(format!("{stem}.png"));
+    fs::write(&file_path, png_bytes)
+        .map_err(|err| format!("Failed to write drag file {}: {err}", file_path.display()))?;
+
+    let icon_path = if let Some(thumb_bytes) = build_drag_thumbnail_png(png_bytes) {
+        let thumb_path = drag_dir.join(format!("{stem}-thumb.png"));
+        if fs::write(&thumb_path, thumb_bytes).is_ok() {
+            thumb_path
+        } else {
+            file_path.clone()
+        }
+    } else {
+        file_path.clone()
+    };
+
+    Ok(PreparedDragFiles {
+        file_path: file_path.display().to_string(),
+        icon_path: icon_path.display().to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -272,5 +347,34 @@ mod tests {
             format_from_path(Path::new("a.unknown"), ImageFormatSetting::Jpeg),
             ImageFormatSetting::Jpeg
         );
+    }
+
+    #[test]
+    fn sanitize_avoids_windows_reserved_device_names() {
+        assert_eq!(sanitize_filename_segment("CON"), "CON_");
+        assert_eq!(sanitize_filename_segment("nul"), "nul_");
+        assert_eq!(sanitize_filename_segment("COM1"), "COM1_");
+        assert_eq!(sanitize_filename_segment("lpt9.txt"), "lpt9_.txt");
+        assert_eq!(sanitize_filename_segment("Console"), "Console");
+    }
+
+    #[test]
+    fn prepare_drag_png_with_icon_generates_scaled_thumbnail() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let cache_dir = std::env::temp_dir().join(format!("godseon-snap-drag-{nanos}"));
+        let large = RgbaImage::from_pixel(512, 256, Rgba([40, 120, 220, 255]));
+        let png = encode_png_fast(&large).expect("encode");
+
+        let prepared =
+            prepare_drag_png_with_icon(&cache_dir, &png, "Test").expect("prepare drag failed");
+        assert_ne!(prepared.file_path, prepared.icon_path);
+        let thumb_bytes = fs::read(&prepared.icon_path).expect("read thumb");
+        let thumb_img = decode_png_bytes(&thumb_bytes).expect("decode thumb");
+        assert_eq!(thumb_img.dimensions(), (128, 64));
+
+        let _ = fs::remove_dir_all(&cache_dir);
     }
 }

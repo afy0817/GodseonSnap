@@ -101,4 +101,74 @@ test("formatAcceleratorFromKeyInput maps modifier + key combos", () => {
     ),
     "Command+Shift+1",
   );
+  assert.equal(
+    formatAcceleratorFromKeyInput(
+      {
+        key: "PrintScreen",
+        code: "PrintScreen",
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+      },
+      "windows",
+    ),
+    "PrintScreen",
+  );
+  assert.equal(
+    formatAcceleratorFromKeyInput(
+      {
+        key: "F9",
+        code: "F9",
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+      },
+      "windows",
+    ),
+    "F9",
+  );
+  assert.equal(
+    formatAcceleratorFromKeyInput(
+      {
+        key: "s",
+        code: "KeyS",
+        ctrlKey: false,
+        metaKey: true,
+        altKey: false,
+        shiftKey: true,
+      },
+      "windows",
+    ),
+    "Super+Shift+S",
+  );
+  assert.equal(
+    formatAcceleratorFromKeyInput(
+      {
+        key: "1",
+        code: "Digit1",
+        ctrlKey: true,
+        metaKey: false,
+        altKey: false,
+        shiftKey: true,
+      },
+      "windows",
+    ),
+    "Ctrl+Shift+1",
+  );
+  assert.equal(
+    formatAcceleratorFromKeyInput(
+      {
+        key: "a",
+        code: "KeyA",
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+      },
+      "windows",
+    ),
+    null,
+  );
 });

@@ -157,10 +157,17 @@ export interface MonitorSnapshotMeta {
   logicalY: number;
   logicalWidth: number;
   logicalHeight: number;
+  physicalX: number;
+  physicalY: number;
   pixelWidth: number;
   pixelHeight: number;
   scaleFactor: number;
   isPrimary: boolean;
+}
+
+export interface PreparedDragFiles {
+  filePath: string;
+  iconPath: string;
 }
 
 export interface WindowOverlayRect {

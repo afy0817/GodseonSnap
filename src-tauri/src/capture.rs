@@ -3,7 +3,9 @@ use arboard::Clipboard;
 #[cfg(not(target_os = "macos"))]
 use arboard::ImageData;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-use image::imageops::{self, FilterType as ResizeFilter};
+#[cfg(any(target_os = "macos", test))]
+use image::imageops::FilterType as ResizeFilter;
+use image::imageops;
 #[cfg(target_os = "macos")]
 use image::ImageFormat;
 use image::{ColorType, ImageEncoder, RgbaImage};
@@ -51,6 +53,8 @@ pub struct MonitorSnapshotMeta {
     pub logical_y: f64,
     pub logical_width: f64,
     pub logical_height: f64,
+    pub physical_x: i32,
+    pub physical_y: i32,
     pub pixel_width: u32,
     pub pixel_height: u32,
     pub scale_factor: f32,
@@ -306,22 +310,27 @@ fn read_monitor_bounds(monitor: &Monitor) -> Result<RawMonitorBounds, String> {
 
 fn to_monitor_meta(raw: &RawMonitorBounds, pixel_width: u32, pixel_height: u32) -> MonitorSnapshotMeta {
     // On macOS, xcap reports CoreGraphics logical points; on Windows and X11 it reports physical pixels.
-    let (logical_x, logical_y, logical_width, logical_height) = if cfg!(target_os = "macos") {
-        (
-            raw.raw_x as f64,
-            raw.raw_y as f64,
-            raw.raw_width as f64,
-            raw.raw_height as f64,
-        )
-    } else {
-        let scale = f64::from(raw.scale_factor.max(1.0));
-        (
-            f64::from(raw.raw_x) / scale,
-            f64::from(raw.raw_y) / scale,
-            f64::from(raw.raw_width) / scale,
-            f64::from(raw.raw_height) / scale,
-        )
-    };
+    let scale = f64::from(raw.scale_factor.max(1.0));
+    let (logical_x, logical_y, logical_width, logical_height, physical_x, physical_y) =
+        if cfg!(target_os = "macos") {
+            (
+                raw.raw_x as f64,
+                raw.raw_y as f64,
+                raw.raw_width as f64,
+                raw.raw_height as f64,
+                (f64::from(raw.raw_x) * scale).round() as i32,
+                (f64::from(raw.raw_y) * scale).round() as i32,
+            )
+        } else {
+            (
+                f64::from(raw.raw_x) / scale,
+                f64::from(raw.raw_y) / scale,
+                f64::from(raw.raw_width) / scale,
+                f64::from(raw.raw_height) / scale,
+                raw.raw_x,
+                raw.raw_y,
+            )
+        };
 
     MonitorSnapshotMeta {
         id: raw.id,
@@ -330,6 +339,8 @@ fn to_monitor_meta(raw: &RawMonitorBounds, pixel_width: u32, pixel_height: u32) 
         logical_y,
         logical_width,
         logical_height,
+        physical_x,
+        physical_y,
         pixel_width,
         pixel_height,
         scale_factor: raw.scale_factor,
@@ -350,6 +361,7 @@ struct RawWindowInfo {
 
 fn is_ignored_system_window(app_name: &str, title: &str, height: u32) -> bool {
     let app = app_name.trim();
+    let trimmed_title = title.trim();
     if matches!(
         app,
         "Dock"
@@ -365,10 +377,41 @@ fn is_ignored_system_window(app_name: &str, title: &str, height: u32) -> bool {
             | "Spotlight"
             | "TextInputMenuAgent"
             | "AutoFill"
+            | "Program Manager"
+            | "Windows Input Experience"
+            | "TextInputHost"
+            | "TextInputHost.exe"
+            | "NVIDIA GeForce Overlay"
+            | "MSCTFIME UI"
+            | "Default IME"
     ) {
         return true;
     }
-    if cfg!(target_os = "macos") && title.trim().is_empty() && height <= 44 {
+    if matches!(
+        trimmed_title,
+        "Program Manager" | "Windows Input Experience" | "MSCTFIME UI" | "Default IME"
+    ) {
+        return true;
+    }
+    if trimmed_title.is_empty()
+        && matches!(
+            app,
+            "ApplicationFrameHost"
+                | "ApplicationFrameHost.exe"
+                | "explorer"
+                | "explorer.exe"
+                | "Windows Explorer"
+                | "ShellExperienceHost"
+                | "ShellExperienceHost.exe"
+                | "SearchHost"
+                | "SearchHost.exe"
+                | "StartMenuExperienceHost"
+                | "StartMenuExperienceHost.exe"
+        )
+    {
+        return true;
+    }
+    if cfg!(target_os = "macos") && trimmed_title.is_empty() && height <= 44 {
         return true;
     }
     false
@@ -584,6 +627,7 @@ pub fn capture_window_by_id(
     Ok((cropped, source_name))
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone)]
 pub struct StitchTile {
     pub logical_x: f64,
@@ -594,6 +638,7 @@ pub struct StitchTile {
     pub image: RgbaImage,
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub fn stitch_monitors(tiles: &[StitchTile]) -> Result<RgbaImage, String> {
     if tiles.is_empty() {
         return Err("No monitors available to stitch".to_string());
@@ -645,6 +690,49 @@ pub fn stitch_monitors(tiles: &[StitchTile]) -> Result<RgbaImage, String> {
     Ok(canvas)
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+#[derive(Debug, Clone)]
+pub struct PhysicalStitchTile {
+    pub physical_x: i32,
+    pub physical_y: i32,
+    pub image: RgbaImage,
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+pub fn stitch_monitors_physical(tiles: &[PhysicalStitchTile]) -> Result<RgbaImage, String> {
+    if tiles.is_empty() {
+        return Err("No monitors available to stitch".to_string());
+    }
+    if tiles.len() == 1 {
+        return Ok(tiles[0].image.clone());
+    }
+
+    let min_x = tiles.iter().map(|tile| i64::from(tile.physical_x)).min().unwrap_or(0);
+    let min_y = tiles.iter().map(|tile| i64::from(tile.physical_y)).min().unwrap_or(0);
+    let max_x = tiles
+        .iter()
+        .map(|tile| i64::from(tile.physical_x) + i64::from(tile.image.width()))
+        .max()
+        .unwrap_or(1);
+    let max_y = tiles
+        .iter()
+        .map(|tile| i64::from(tile.physical_y) + i64::from(tile.image.height()))
+        .max()
+        .unwrap_or(1);
+
+    let total_w = (max_x - min_x).max(1) as u32;
+    let total_h = (max_y - min_y).max(1) as u32;
+    let mut canvas = RgbaImage::new(total_w, total_h);
+
+    for tile in tiles {
+        let offset_x = i64::from(tile.physical_x) - min_x;
+        let offset_y = i64::from(tile.physical_y) - min_y;
+        imageops::overlay(&mut canvas, &tile.image, offset_x, offset_y);
+    }
+
+    Ok(canvas)
+}
+
 pub fn capture_fullscreen_image(
     scope: FullscreenScope,
     cursor_physical: Option<(f64, f64)>,
@@ -664,24 +752,44 @@ pub fn capture_fullscreen_image(
             Ok((image, raw.name))
         }
         FullscreenScope::AllMonitors => {
-            let mut tiles = Vec::with_capacity(monitors.len());
-            for monitor in &monitors {
-                let raw = read_monitor_bounds(monitor)?;
-                let image = monitor
-                    .capture_image()
-                    .map_err(|err| format!("Failed to capture monitor {}: {err}", raw.name))?;
-                let meta = to_monitor_meta(&raw, image.width(), image.height());
-                tiles.push(StitchTile {
-                    logical_x: meta.logical_x,
-                    logical_y: meta.logical_y,
-                    logical_width: meta.logical_width,
-                    logical_height: meta.logical_height,
-                    scale_factor: meta.scale_factor,
-                    image,
-                });
+            #[cfg(target_os = "macos")]
+            {
+                let mut tiles = Vec::with_capacity(monitors.len());
+                for monitor in &monitors {
+                    let raw = read_monitor_bounds(monitor)?;
+                    let image = monitor
+                        .capture_image()
+                        .map_err(|err| format!("Failed to capture monitor {}: {err}", raw.name))?;
+                    let meta = to_monitor_meta(&raw, image.width(), image.height());
+                    tiles.push(StitchTile {
+                        logical_x: meta.logical_x,
+                        logical_y: meta.logical_y,
+                        logical_width: meta.logical_width,
+                        logical_height: meta.logical_height,
+                        scale_factor: meta.scale_factor,
+                        image,
+                    });
+                }
+                let stitched = stitch_monitors(&tiles)?;
+                Ok((stitched, format!("All Monitors ({})", tiles.len())))
             }
-            let stitched = stitch_monitors(&tiles)?;
-            Ok((stitched, format!("All Monitors ({})", tiles.len())))
+            #[cfg(not(target_os = "macos"))]
+            {
+                let mut tiles = Vec::with_capacity(monitors.len());
+                for monitor in &monitors {
+                    let raw = read_monitor_bounds(monitor)?;
+                    let image = monitor
+                        .capture_image()
+                        .map_err(|err| format!("Failed to capture monitor {}: {err}", raw.name))?;
+                    tiles.push(PhysicalStitchTile {
+                        physical_x: raw.raw_x,
+                        physical_y: raw.raw_y,
+                        image,
+                    });
+                }
+                let stitched = stitch_monitors_physical(&tiles)?;
+                Ok((stitched, format!("All Monitors ({})", tiles.len())))
+            }
         }
     }
 }
@@ -812,8 +920,45 @@ fn decode_image_file(path: &Path) -> Result<RgbaImage, String> {
     Err(format!("Failed to decode image file {}", path.display()))
 }
 
+pub(crate) fn open_clipboard_with_retry() -> Result<Clipboard, String> {
+    let attempts = if cfg!(target_os = "windows") { 5 } else { 1 };
+    let mut last_err = String::new();
+    for attempt in 0..attempts {
+        match Clipboard::new() {
+            Ok(clipboard) => return Ok(clipboard),
+            Err(err) => {
+                last_err = format!("Failed to access clipboard: {err}");
+                if attempt + 1 < attempts {
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
+pub(crate) fn with_clipboard_write_retry<F>(mut op: F) -> Result<(), String>
+where
+    F: FnMut(&mut Clipboard) -> Result<(), String>,
+{
+    let attempts = if cfg!(target_os = "windows") { 5 } else { 1 };
+    let mut last_err = String::new();
+    for attempt in 0..attempts {
+        match open_clipboard_with_retry().and_then(|mut cb| op(&mut cb)) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last_err = err;
+                if attempt + 1 < attempts {
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
 fn read_image_from_clipboard_files() -> Option<Result<RgbaImage, String>> {
-    let mut clipboard = Clipboard::new().ok()?;
+    let mut clipboard = open_clipboard_with_retry().ok()?;
     let paths = clipboard.get().file_list().ok()?;
     let image_path = paths
         .into_iter()
@@ -884,8 +1029,7 @@ pub fn read_image_from_clipboard() -> Result<RgbaImage, String> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn read_image_from_clipboard() -> Result<RgbaImage, String> {
-    let mut clipboard =
-        Clipboard::new().map_err(|err| format!("Failed to access clipboard: {err}"))?;
+    let mut clipboard = open_clipboard_with_retry()?;
     if let Ok(img) = clipboard.get_image() {
         return RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())
             .ok_or_else(|| "Failed to decode RGBA image from clipboard".to_string());
@@ -928,16 +1072,16 @@ pub fn write_png_bytes_to_clipboard(png_bytes: &[u8]) -> Result<(), String> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn write_image_to_clipboard(image: &RgbaImage) -> Result<(), String> {
-    let mut clipboard =
-        Clipboard::new().map_err(|err| format!("Failed to access clipboard: {err}"))?;
-    let data = ImageData {
-        width: image.width() as usize,
-        height: image.height() as usize,
-        bytes: Cow::Borrowed(image.as_raw()),
-    };
-    clipboard
-        .set_image(data)
-        .map_err(|err| format!("Failed to copy image to clipboard: {err}"))
+    with_clipboard_write_retry(|clipboard| {
+        let data = ImageData {
+            width: image.width() as usize,
+            height: image.height() as usize,
+            bytes: Cow::Borrowed(image.as_raw()),
+        };
+        clipboard
+            .set_image(data)
+            .map_err(|err| format!("Failed to copy image to clipboard: {err}"))
+    })
 }
 
 #[cfg(test)]
@@ -991,6 +1135,42 @@ mod tests {
         assert_eq!(stitched.height(), 100);
         assert_eq!(*stitched.get_pixel(10, 10), Rgba([255, 0, 0, 255]));
         assert_eq!(*stitched.get_pixel(350, 50), Rgba([0, 255, 0, 255]));
+    }
+
+    #[test]
+    fn stitch_monitors_physical_handles_mixed_dpi_and_negative_coords() {
+        let left_neg = RgbaImage::from_pixel(1920, 1080, Rgba([255, 0, 0, 255]));
+        let primary_4k = RgbaImage::from_pixel(3840, 2160, Rgba([0, 255, 0, 255]));
+
+        let stitched = stitch_monitors_physical(&[
+            PhysicalStitchTile {
+                physical_x: -1920,
+                physical_y: 0,
+                image: left_neg,
+            },
+            PhysicalStitchTile {
+                physical_x: 0,
+                physical_y: 0,
+                image: primary_4k,
+            },
+        ])
+        .expect("physical stitch failed");
+
+        assert_eq!(stitched.width(), 5760);
+        assert_eq!(stitched.height(), 2160);
+        assert_eq!(*stitched.get_pixel(10, 10), Rgba([255, 0, 0, 255]));
+        assert_eq!(*stitched.get_pixel(1919, 1079), Rgba([255, 0, 0, 255]));
+        assert_eq!(*stitched.get_pixel(1920, 10), Rgba([0, 255, 0, 255]));
+        assert_eq!(*stitched.get_pixel(5759, 2159), Rgba([0, 255, 0, 255]));
+    }
+
+    #[test]
+    fn ignores_windows_shell_and_ime_system_windows() {
+        assert!(is_ignored_system_window("explorer.exe", "Program Manager", 1080));
+        assert!(is_ignored_system_window("TextInputHost.exe", "Windows Input Experience", 400));
+        assert!(is_ignored_system_window("ApplicationFrameHost.exe", "", 800));
+        assert!(!is_ignored_system_window("ApplicationFrameHost.exe", "Settings", 800));
+        assert!(!is_ignored_system_window("Code.exe", "GodseonSnap - Visual Studio Code", 1000));
     }
 
     #[test]

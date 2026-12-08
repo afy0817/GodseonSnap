@@ -100,6 +100,32 @@ export default function SettingsPanel({
     }));
   };
 
+  const handleShortcutKeyUp = (
+    field: keyof ShortcutConfig,
+    event: ReactKeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (event.code !== "PrintScreen" && event.key !== "PrintScreen") {
+      return;
+    }
+    event.preventDefault();
+    const accelerator = formatAcceleratorFromKeyInput(
+      {
+        key: event.key,
+        code: event.code,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+      },
+      os,
+    );
+    if (!accelerator) return;
+    setDraft((prev) => ({
+      ...prev,
+      shortcuts: { ...prev.shortcuts, [field]: accelerator },
+    }));
+  };
+
   const handlePickSaveDir = async () => {
     const selected = await open({ directory: true, multiple: false });
     if (typeof selected === "string" && selected.trim().length > 0) {
@@ -530,6 +556,7 @@ export default function SettingsPanel({
                 value={draft.shortcuts[key]}
                 placeholder={s.shortcutPlaceholder}
                 onKeyDown={(event) => handleShortcutKeyDown(key, event)}
+                onKeyUp={(event) => handleShortcutKeyUp(key, event)}
               />
             </label>
           ))}

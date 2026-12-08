@@ -79,6 +79,10 @@ pub struct RecordingBorderRect {
     pub logical_y: f64,
     pub logical_width: f64,
     pub logical_height: f64,
+    pub physical_x: i32,
+    pub physical_y: i32,
+    pub physical_width: u32,
+    pub physical_height: u32,
 }
 
 pub fn normalize_fps_for_format(format: RecordingFormat, requested: u32) -> u32 {
@@ -322,6 +326,7 @@ impl RecordingState {
         let source_name = initial.source_name;
         let border_rect = initial.border_rect;
         let capture_origin_px = initial.capture_origin_px;
+        let resolved_target = initial.resolved_target;
         let width = initial_frame.width();
         let height = initial_frame.height();
 
@@ -371,7 +376,7 @@ impl RecordingState {
             None
         };
 
-        let mut ffmpeg_child = spawn_video_pipe_encoder(
+        let mut ffmpeg_child = match spawn_video_pipe_encoder(
             &ffmpeg_path,
             &capabilities,
             width,
@@ -379,12 +384,19 @@ impl RecordingState {
             fps,
             request.format,
             &temp_video_path,
-        )?;
+        ) {
+            Ok(child) => child,
+            Err(err) => {
+                drop(audio_handle);
+                let _ = fs::remove_file(&temp_wav_path);
+                return Err(err);
+            }
+        };
 
         let paused_w = Arc::clone(&paused);
         let stop_w = Arc::clone(&stop_flag);
         let elapsed_w = Arc::clone(&elapsed_ms);
-        let target_clone = request.target.clone();
+        let target_clone = resolved_target;
         let format = request.format;
         let show_cursor = request.show_cursor;
         let target_label = source_name.clone();
@@ -600,6 +612,19 @@ struct InitialTargetCapture {
     source_name: String,
     border_rect: Option<RecordingBorderRect>,
     capture_origin_px: Option<(i32, i32)>,
+    resolved_target: RecordingTarget,
+}
+
+fn pin_fullscreen_target_monitor(
+    target: &RecordingTarget,
+    resolved_monitor_id: Option<u32>,
+) -> RecordingTarget {
+    match target {
+        RecordingTarget::Fullscreen { monitor_id } => RecordingTarget::Fullscreen {
+            monitor_id: resolved_monitor_id.or(*monitor_id),
+        },
+        other => other.clone(),
+    }
 }
 
 fn capture_initial_target_frame(
@@ -609,6 +634,7 @@ fn capture_initial_target_frame(
     match target {
         RecordingTarget::Fullscreen { monitor_id } => {
             let monitor = find_monitor(*monitor_id, cursor_physical)?;
+            let resolved_id = monitor.id().ok().or(*monitor_id);
             let name = monitor
                 .friendly_name()
                 .or_else(|_| monitor.name())
@@ -628,6 +654,7 @@ fn capture_initial_target_frame(
                 source_name: name,
                 border_rect: None,
                 capture_origin_px: Some((ox, oy)),
+                resolved_target: pin_fullscreen_target_monitor(target, resolved_id),
             })
         }
         RecordingTarget::Region {
@@ -681,12 +708,17 @@ fn capture_initial_target_frame(
                 logical_y,
                 logical_width: logical_w,
                 logical_height: logical_h,
+                physical_x: ox,
+                physical_y: oy,
+                physical_width: cropped.width(),
+                physical_height: cropped.height(),
             };
             Ok(InitialTargetCapture {
                 frame: cropped,
                 source_name: name,
                 border_rect: Some(border),
                 capture_origin_px: Some((ox, oy)),
+                resolved_target: target.clone(),
             })
         }
         RecordingTarget::Window { window_id, title } => {
@@ -708,6 +740,7 @@ fn capture_initial_target_frame(
                 source_name: label,
                 border_rect: None,
                 capture_origin_px: None,
+                resolved_target: target.clone(),
             })
         }
     }
@@ -832,6 +865,33 @@ mod tests {
         assert!(matches!(
             win,
             RecordingTarget::Window { window_id: 42, .. }
+        ));
+    }
+
+    #[test]
+    fn pins_fullscreen_target_to_initial_monitor_id() {
+        let pinned = pin_fullscreen_target_monitor(
+            &RecordingTarget::Fullscreen { monitor_id: None },
+            Some(99),
+        );
+        assert!(matches!(
+            pinned,
+            RecordingTarget::Fullscreen {
+                monitor_id: Some(99)
+            }
+        ));
+
+        let fallback = pin_fullscreen_target_monitor(
+            &RecordingTarget::Fullscreen {
+                monitor_id: Some(7),
+            },
+            None,
+        );
+        assert!(matches!(
+            fallback,
+            RecordingTarget::Fullscreen {
+                monitor_id: Some(7)
+            }
         ));
     }
 }

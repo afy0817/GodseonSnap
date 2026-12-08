@@ -1,4 +1,4 @@
-# GodseonSnap
+# Godseon Snap
 
 [한국어](README.md)
 
@@ -35,7 +35,7 @@ Download from [Releases](../../releases).
 - **macOS (Apple Silicon)**: `GodseonSnap-<version>-macos-arm64.dmg` (`ad-hoc` signed, not notarized). Grant Screen Recording permission under System Settings → Privacy & Security.
 - **Windows 10 / 11 (x64)**: Per-user Inno Setup installer (`-windows-setup.exe`) and portable zip (`-windows-portable.zip`).
 - **Linux (Ubuntu 24.04)**: `.deb` and `.AppImage`. Full features on X11; Wayland uses `xdg-desktop-portal` fallback (Wayland's security model restricts app-level global shortcuts, arbitrary window coordinates, and always-on-top pinning).
-- **FFmpeg (only needed for screen recording)**: GodseonSnap does not bundle FFmpeg. Still capture, editing, OCR, and QR decoding work without FFmpeg; install FFmpeg via Homebrew (`brew install ffmpeg`), WinGet (`winget install --id Gyan.FFmpeg -e`), or APT (`sudo apt install ffmpeg`) for recording. macOS system audio recording requires a virtual loopback input device such as BlackHole 2ch.
+- **FFmpeg (only needed for screen recording)**: Godseon Snap does not bundle FFmpeg. Still capture, editing, OCR, and QR decoding work without FFmpeg; install FFmpeg via Homebrew (`brew install ffmpeg`), WinGet (`winget install --id Gyan.FFmpeg -e`), or APT (`sudo apt install ffmpeg`) for recording. macOS system audio recording requires a virtual loopback input device such as BlackHole 2ch.
 
 ## Development
 
@@ -56,7 +56,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - Only files that GitHub Actions builds from this repository's source are signed, and an approver approves each release's signing request by hand.
 - Committers and reviewers: [afy0817](https://github.com/afy0817)
 - Approvers: [afy0817](https://github.com/afy0817)
-- Privacy: GodseonSnap sends no screenshots, recordings, OCR text, or usage information over the network. At start it only asks GitHub whether there is a new version (you can turn that off) — [Privacy policy](PRIVACY.md).
+- Privacy: Godseon Snap sends no screenshots, recordings, OCR text, or usage information over the network. At start it only asks GitHub whether there is a new version (you can turn that off) — [Privacy policy](PRIVACY.md).
 
 ## License
 

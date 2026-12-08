@@ -18,8 +18,8 @@ use capture::{
     MonitorSnapshotMeta, OverlayBootstrap, OverlayMode,
 };
 use export::{
-    copy_png_bytes_to_clipboard, decode_png_bytes, prepare_drag_png_file, resolve_quick_save_path,
-    save_png_bytes_to_path, write_text_to_clipboard,
+    copy_png_bytes_to_clipboard, decode_png_bytes, prepare_drag_png_with_icon,
+    resolve_quick_save_path, save_png_bytes_to_path, write_text_to_clipboard, PreparedDragFiles,
 };
 use ffmpeg::{locate_ffmpeg, FfmpegStatus, RecordingFormat};
 use ocr::{OcrEngineState, OcrOutputResult};
@@ -54,6 +54,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuil
 #[derive(Default)]
 struct AppLifecycleState {
     allow_exit: AtomicBool,
+    pending_open_settings: AtomicBool,
 }
 
 #[derive(Default)]
@@ -234,17 +235,207 @@ pub fn detect_display_server() -> &'static str {
     }
 }
 
+#[cfg(target_os = "windows")]
+mod win_platform {
+    use std::ffi::c_void;
+
+    const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+    const KEY_SET_VALUE: u32 = 0x0002;
+    const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_DONOTROUND: u32 = 1;
+    const HWND_TOPMOST: *mut c_void = (-1_isize) as *mut c_void;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegGetValueW(
+            hkey: isize,
+            lp_sub_key: *const u16,
+            lp_value: *const u16,
+            dw_flags: u32,
+            pdw_type: *mut u32,
+            pv_data: *mut c_void,
+            pcb_data: *mut u32,
+        ) -> i32;
+        fn RegOpenKeyExW(
+            hkey: isize,
+            lp_sub_key: *const u16,
+            ul_options: u32,
+            sam_desired: u32,
+            phk_result: *mut isize,
+        ) -> i32;
+        fn RegDeleteValueW(hkey: isize, lp_value_name: *const u16) -> i32;
+        fn RegCloseKey(hkey: isize) -> i32;
+    }
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            dw_attribute: u32,
+            pv_attribute: *const c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetWindowPos(
+            hwnd: *mut c_void,
+            hwnd_insert_after: *mut c_void,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            u_flags: u32,
+        ) -> i32;
+        fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
+    }
+
+    fn wide_null(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn is_system_light_theme() -> bool {
+        let sub_key = wide_null(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        let value = wide_null("SystemUsesLightTheme");
+        let mut data: u32 = 0;
+        let mut size: u32 = std::mem::size_of::<u32>() as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                sub_key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut data as *mut u32).cast::<c_void>(),
+                &mut size,
+            )
+        };
+        status == 0 && data != 0
+    }
+
+    pub fn read_autostart_run_value(value_name: &str) -> Option<String> {
+        let sub_key = wide_null(r"Software\Microsoft\Windows\CurrentVersion\Run");
+        let value = wide_null(value_name);
+        let mut size: u32 = 0;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                sub_key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut size,
+            )
+        };
+        if status != 0 || size == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                sub_key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast::<c_void>(),
+                &mut size,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        let utf16_len = (size as usize / 2).min(buf.len());
+        let slice = &buf[..utf16_len];
+        let trimmed = match slice.iter().position(|&c| c == 0) {
+            Some(pos) => &slice[..pos],
+            None => slice,
+        };
+        String::from_utf16(trimmed).ok()
+    }
+
+    pub fn delete_autostart_run_value(value_name: &str) {
+        let value = wide_null(value_name);
+        for sub_key_str in [
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+        ] {
+            let sub_key = wide_null(sub_key_str);
+            let mut key: isize = 0;
+            let status = unsafe {
+                RegOpenKeyExW(
+                    HKEY_CURRENT_USER,
+                    sub_key.as_ptr(),
+                    0,
+                    KEY_SET_VALUE,
+                    &mut key,
+                )
+            };
+            if status == 0 {
+                unsafe {
+                    let _ = RegDeleteValueW(key, value.as_ptr());
+                    let _ = RegCloseKey(key);
+                }
+            }
+        }
+    }
+
+    pub fn disable_rounded_corners(hwnd: *mut c_void) {
+        let corner_pref = DWMWCP_DONOTROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&corner_pref as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    pub fn promote_topmost(hwnd: *mut c_void, activate: bool) {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | if activate { 0 } else { SWP_NOACTIVATE };
+        unsafe {
+            let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        }
+    }
+
+    pub fn focus_window(hwnd: *mut c_void) {
+        unsafe {
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+
+    pub fn set_transitions_disabled(hwnd: *mut c_void, disable: bool) {
+        let value: u32 = u32::from(disable);
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                (&value as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
 fn pick_focused_monitor_id(
     metas: &[MonitorSnapshotMeta],
     cursor_physical: Option<(f64, f64)>,
 ) -> Option<u32> {
     if let Some((cx, cy)) = cursor_physical {
         for meta in metas {
-            let scale = f64::from(meta.scale_factor.max(1.0));
-            let min_x = meta.logical_x * scale;
-            let min_y = meta.logical_y * scale;
-            let max_x = min_x + meta.logical_width * scale;
-            let max_y = min_y + meta.logical_height * scale;
+            let min_x = f64::from(meta.physical_x);
+            let min_y = f64::from(meta.physical_y);
+            let max_x = min_x + f64::from(meta.pixel_width);
+            let max_y = min_y + f64::from(meta.pixel_height);
             if cx >= min_x && cx < max_x && cy >= min_y && cy < max_y {
                 return Some(meta.id);
             }
@@ -257,6 +448,23 @@ fn pick_focused_monitor_id(
         .map(|meta| meta.id)
 }
 
+#[cfg(not(target_os = "macos"))]
+fn place_window_physical(
+    window: &tauri::WebviewWindow,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) {
+    let pos = tauri::PhysicalPosition::new(x, y);
+    let size = tauri::PhysicalSize::new(width.max(1), height.max(1));
+    let _ = window.set_position(pos);
+    let _ = window.set_size(size);
+    let _ = window.set_position(pos);
+    let _ = window.set_size(size);
+}
+
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FloatingWindowRole {
     CaptureOverlay,
@@ -344,40 +552,36 @@ fn set_macos_activation_policy(app: &AppHandle, regular: bool) {
     let _ = (app, regular);
 }
 
+#[cfg(target_os = "macos")]
 fn present_macos_floating_window(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
     role: FloatingWindowRole,
     focus: bool,
 ) {
-    #[cfg(target_os = "macos")]
-    {
-        let win = window.clone();
-        run_on_macos_main_thread(app, move |mtm| {
-            use objc2_app_kit::{NSApplication, NSWindow};
+    let win = window.clone();
+    run_on_macos_main_thread(app, move |mtm| {
+        use objc2_app_kit::{NSApplication, NSWindow};
 
-            let Ok(ns_window_ptr) = win.ns_window() else {
-                return;
-            };
-            let ns_window = unsafe { &*(ns_window_ptr as *const NSWindow) };
-            let (level, behavior) = macos_floating_window_config(role);
-            ns_window.setCollectionBehavior(behavior);
-            ns_window.setLevel(level);
-            ns_window.setHidesOnDeactivate(false);
-            ns_window.setCanHide(false);
+        let Ok(ns_window_ptr) = win.ns_window() else {
+            return;
+        };
+        let ns_window = unsafe { &*(ns_window_ptr as *const NSWindow) };
+        let (level, behavior) = macos_floating_window_config(role);
+        ns_window.setCollectionBehavior(behavior);
+        ns_window.setLevel(level);
+        ns_window.setHidesOnDeactivate(false);
+        ns_window.setCanHide(false);
 
-            if focus {
-                let ns_app = NSApplication::sharedApplication(mtm);
-                // macOS 14+ cooperative activate() does not take focus from another fullscreen app on a global shortcut.
-                #[allow(deprecated)]
-                ns_app.activateIgnoringOtherApps(true);
-                ns_window.makeKeyAndOrderFront(None);
-            }
-            ns_window.orderFrontRegardless();
-        });
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (app, window, role, focus);
+        if focus {
+            let ns_app = NSApplication::sharedApplication(mtm);
+            // macOS 14+ cooperative activate() does not take focus from another fullscreen app on a global shortcut.
+            #[allow(deprecated)]
+            ns_app.activateIgnoringOtherApps(true);
+            ns_window.makeKeyAndOrderFront(None);
+        }
+        ns_window.orderFrontRegardless();
+    });
 }
 
 fn deactivate_macos_app_if_background(app: &AppHandle) {
@@ -428,6 +632,10 @@ fn focus_main_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = window.hwnd() {
+            win_platform::focus_window(hwnd.0);
+        }
     }
 }
 
@@ -514,7 +722,17 @@ fn hide_main_if_visible(app: &AppHandle) -> bool {
             if app
                 .run_on_main_thread(move || {
                     if let Some(win) = app_clone.get_webview_window("main") {
+                        #[cfg(target_os = "windows")]
+                        let hwnd_opt = win.hwnd().ok().map(|h| h.0);
+                        #[cfg(target_os = "windows")]
+                        if let Some(hwnd) = hwnd_opt {
+                            win_platform::set_transitions_disabled(hwnd, true);
+                        }
                         let _ = win.hide();
+                        #[cfg(target_os = "windows")]
+                        if let Some(hwnd) = hwnd_opt {
+                            win_platform::set_transitions_disabled(hwnd, false);
+                        }
                     }
                     let _ = tx.send(());
                 })
@@ -524,18 +742,21 @@ fn hide_main_if_visible(app: &AppHandle) -> bool {
             } else {
                 let _ = main_win.hide();
             }
-            thread::sleep(Duration::from_millis(140));
+            thread::sleep(Duration::from_millis(180));
         }
     }
     was_visible
 }
 
-fn close_all_overlay_windows(app: &AppHandle) {
+fn close_all_overlay_windows(app: &AppHandle) -> bool {
+    let mut closed = false;
     for (label, window) in app.webview_windows() {
         if label.starts_with("overlay-") {
             let _ = window.close();
+            closed = true;
         }
     }
+    closed
 }
 
 fn close_countdown_window(app: &AppHandle) {
@@ -550,6 +771,7 @@ fn close_recording_windows(app: &AppHandle) {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn compute_bottom_right_position(
     area_x: f64,
     area_y: f64,
@@ -564,6 +786,27 @@ fn compute_bottom_right_position(
     (x.round(), y.round())
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+fn compute_bottom_right_physical_position(
+    area_x: i32,
+    area_y: i32,
+    area_w: u32,
+    area_h: u32,
+    win_w_logical: f64,
+    win_h_logical: f64,
+    scale: f64,
+    margin_logical: f64,
+) -> (i32, i32, u32, u32) {
+    let effective_scale = scale.max(1.0);
+    let phys_w = (win_w_logical * effective_scale).round().max(1.0) as u32;
+    let phys_h = (win_h_logical * effective_scale).round().max(1.0) as u32;
+    let margin_px = (margin_logical * effective_scale).round() as i32;
+    let x = (area_x + area_w as i32 - phys_w as i32 - margin_px).max(area_x);
+    let y = (area_y + area_h as i32 - phys_h as i32 - margin_px).max(area_y + margin_px);
+    (x, y, phys_w, phys_h)
+}
+
+#[cfg(target_os = "macos")]
 fn resolve_bottom_right_position(
     app: &AppHandle,
     anchor_logical: Option<(f64, f64)>,
@@ -619,26 +862,101 @@ fn resolve_bottom_right_position(
     (24.0, 48.0)
 }
 
+#[cfg(not(target_os = "macos"))]
+fn resolve_bottom_right_physical_position(
+    app: &AppHandle,
+    win_w_logical: f64,
+    win_h_logical: f64,
+) -> (i32, i32, u32, u32) {
+    const MARGIN: f64 = 20.0;
+    let monitors = app.available_monitors().unwrap_or_default();
+
+    let chosen = app
+        .cursor_position()
+        .ok()
+        .and_then(|cursor| {
+            monitors.iter().find(|monitor| {
+                let pos = monitor.position();
+                let size = monitor.size();
+                let min_x = f64::from(pos.x);
+                let min_y = f64::from(pos.y);
+                let max_x = min_x + f64::from(size.width);
+                let max_y = min_y + f64::from(size.height);
+                cursor.x >= min_x && cursor.x < max_x && cursor.y >= min_y && cursor.y < max_y
+            })
+        })
+        .cloned()
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .or_else(|| monitors.into_iter().next());
+
+    if let Some(monitor) = chosen {
+        let scale = monitor.scale_factor().max(1.0);
+        let work = monitor.work_area();
+        return compute_bottom_right_physical_position(
+            work.position.x,
+            work.position.y,
+            work.size.width,
+            work.size.height,
+            win_w_logical,
+            win_h_logical,
+            scale,
+            MARGIN,
+        );
+    }
+
+    (24, 48, win_w_logical.round() as u32, win_h_logical.round() as u32)
+}
+
 fn open_recording_ui(app: &AppHandle, border: Option<RecordingBorderRect>) {
     close_recording_windows(app);
 
     if let Some(rect) = border {
         let pad = 2.0;
-        let border_builder =
+        let mut border_builder =
             WebviewWindowBuilder::new(app, "record-border", WebviewUrl::App("index.html".into()))
-                .title("GodseonSnap Recording Border")
+                .title("Godseon Snap Recording Border")
                 .decorations(false)
                 .resizable(false)
                 .shadow(false)
                 .transparent(true)
                 .always_on_top(true)
                 .skip_taskbar(true)
-                .position((rect.logical_x - pad).max(0.0), (rect.logical_y - pad).max(0.0))
-                .inner_size(rect.logical_width + pad * 2.0, rect.logical_height + pad * 2.0)
-                .visible(!cfg!(target_os = "macos"));
+                .focused(false)
+                .visible(false);
+        #[cfg(target_os = "macos")]
+        {
+            border_builder = border_builder
+                .position(rect.logical_x - pad, rect.logical_y - pad)
+                .inner_size(rect.logical_width + pad * 2.0, rect.logical_height + pad * 2.0);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = pad;
+            border_builder = border_builder.inner_size(
+                rect.logical_width.max(1.0),
+                rect.logical_height.max(1.0),
+            );
+        }
         if let Ok(win) = border_builder.build() {
             let _ = win.set_ignore_cursor_events(true);
+            #[cfg(target_os = "macos")]
             present_macos_floating_window(app, &win, FloatingWindowRole::FloatingHud, false);
+            #[cfg(not(target_os = "macos"))]
+            {
+                let pad_px: i32 = 2;
+                place_window_physical(
+                    &win,
+                    rect.physical_x - pad_px,
+                    rect.physical_y - pad_px,
+                    rect.physical_width.saturating_add((pad_px as u32) * 2),
+                    rect.physical_height.saturating_add((pad_px as u32) * 2),
+                );
+                let _ = win.show();
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = win.hwnd() {
+                    win_platform::promote_topmost(hwnd.0, false);
+                }
+            }
         }
     }
 
@@ -651,21 +969,36 @@ fn open_recording_toast(app: &AppHandle, payload: &RecordingFinishedPayload) {
     }
     let toast_w = 440.0;
     let toast_h = 132.0;
-    let (toast_x, toast_y) = resolve_bottom_right_position(app, None, toast_w, toast_h);
     let builder =
         WebviewWindowBuilder::new(app, "record-toast", WebviewUrl::App("index.html".into()))
-            .title("GodseonSnap Recording Saved")
+            .title("Godseon Snap Recording Saved")
             .decorations(false)
             .resizable(false)
             .shadow(false)
             .transparent(true)
             .always_on_top(true)
             .skip_taskbar(true)
+            .focused(false)
             .inner_size(toast_w, toast_h)
-            .position(toast_x, toast_y)
-            .visible(!cfg!(target_os = "macos"));
+            .visible(false);
+    #[cfg(target_os = "macos")]
+    let builder = {
+        let (toast_x, toast_y) = resolve_bottom_right_position(app, None, toast_w, toast_h);
+        builder.position(toast_x, toast_y)
+    };
     if let Ok(win) = builder.build() {
+        #[cfg(target_os = "macos")]
         present_macos_floating_window(app, &win, FloatingWindowRole::FloatingHud, false);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let (tx, ty, tw, th) = resolve_bottom_right_physical_position(app, toast_w, toast_h);
+            place_window_physical(&win, tx, ty, tw, th);
+            let _ = win.show();
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = win.hwnd() {
+                win_platform::promote_topmost(hwnd.0, false);
+            }
+        }
     }
     let _ = app.emit("recording-finished", payload.clone());
 }
@@ -691,12 +1024,12 @@ fn ensure_macos_screen_capture_permission(app: &AppHandle) -> Result<(), String>
             focus_main_window(app);
             if current_language_is_korean(app) {
                 return Err(
-                    "macOS 화면 기록 권한이 없거나 앱 업데이트 후 권한이 풀렸어요. 시스템 설정 → 화면 및 시스템 오디오 녹음에서 GodseonSnap을 허용한 뒤(이미 켜져 있다면 '-'로 제거 후 다시 추가), '앱 재시작'을 눌러 주세요."
+                    "macOS 화면 기록 권한이 없거나 앱 업데이트 후 권한이 풀렸어요. 시스템 설정 → 화면 및 시스템 오디오 녹음에서 Godseon Snap을 허용한 뒤(이미 켜져 있다면 '-'로 제거 후 다시 추가), '앱 재시작'을 눌러 주세요."
                         .to_string(),
                 );
             }
             return Err(
-                "macOS Screen Recording permission is missing or was reset after an app update. Allow GodseonSnap in System Settings → Screen & System Audio Recording (if already enabled, remove it with '-' and add it again), then click Restart App."
+                "macOS Screen Recording permission is missing or was reset after an app update. Allow Godseon Snap in System Settings → Screen & System Audio Recording (if already enabled, remove it with '-' and add it again), then click Restart App."
                     .to_string(),
             );
         }
@@ -712,9 +1045,12 @@ fn start_recording_impl(
     override_request: Option<RecordingStartRequest>,
 ) -> Result<RecordingStatusSnapshot, String> {
     ensure_macos_screen_capture_permission(app)?;
-    close_all_overlay_windows(app);
+    let closed_overlay = close_all_overlay_windows(app);
     close_countdown_window(app);
-    let _ = hide_main_if_visible(app);
+    let was_visible = hide_main_if_visible(app);
+    if closed_overlay && !was_visible {
+        thread::sleep(Duration::from_millis(120));
+    }
     set_macos_activation_policy(app, false);
 
     let settings_state = app.state::<AppSettingsState>();
@@ -861,20 +1197,39 @@ fn begin_overlay_capture_impl(app: &AppHandle, mode: OverlayMode) -> Result<(), 
     for meta in &metas {
         let label = format!("overlay-{}", meta.id);
         let is_focused = focused_monitor_id.map_or(meta.is_primary, |id| id == meta.id);
-        let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-            .title("GodseonSnap Capture")
-            .decorations(false)
-            .resizable(false)
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .position(meta.logical_x, meta.logical_y)
-            .inner_size(meta.logical_width, meta.logical_height)
-            .visible(!cfg!(target_os = "macos"))
-            .focused(is_focused);
+        let mut builder =
+            WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+                .title("Godseon Snap Capture")
+                .decorations(false)
+                .resizable(false)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .focused(is_focused);
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder
+                .position(meta.logical_x, meta.logical_y)
+                .inner_size(meta.logical_width, meta.logical_height);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            builder = builder.inner_size(meta.logical_width.max(1.0), meta.logical_height.max(1.0));
+        }
 
         match builder.build() {
-            Ok(win) => created_overlays.push((win, is_focused)),
+            Ok(win) => {
+                #[cfg(not(target_os = "macos"))]
+                place_window_physical(
+                    &win,
+                    meta.physical_x,
+                    meta.physical_y,
+                    meta.pixel_width,
+                    meta.pixel_height,
+                );
+                created_overlays.push((win, is_focused));
+            }
             Err(err) => {
                 close_all_overlay_windows(app);
                 *capture_state
@@ -891,12 +1246,43 @@ fn begin_overlay_capture_impl(app: &AppHandle, mode: OverlayMode) -> Result<(), 
 
     for (win, is_focused) in &created_overlays {
         if !*is_focused {
+            #[cfg(target_os = "macos")]
             present_macos_floating_window(app, win, FloatingWindowRole::CaptureOverlay, false);
+            #[cfg(not(target_os = "macos"))]
+            {
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = win.hwnd() {
+                    win_platform::disable_rounded_corners(hwnd.0);
+                }
+                let _ = win.show();
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = win.hwnd() {
+                    win_platform::promote_topmost(hwnd.0, false);
+                }
+            }
         }
     }
     for (win, is_focused) in &created_overlays {
         if *is_focused {
+            #[cfg(target_os = "macos")]
             present_macos_floating_window(app, win, FloatingWindowRole::CaptureOverlay, true);
+            #[cfg(not(target_os = "macos"))]
+            {
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = win.hwnd() {
+                    win_platform::disable_rounded_corners(hwnd.0);
+                }
+                let _ = win.show();
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = win.hwnd() {
+                    win_platform::promote_topmost(hwnd.0, true);
+                }
+                let _ = win.set_focus();
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = win.hwnd() {
+                    win_platform::focus_window(hwnd.0);
+                }
+            }
         }
     }
 
@@ -908,8 +1294,11 @@ fn capture_fullscreen_impl(
     scope: FullscreenScope,
 ) -> Result<CaptureMetadata, String> {
     ensure_macos_screen_capture_permission(app)?;
-    close_all_overlay_windows(app);
+    let closed_overlay = close_all_overlay_windows(app);
     let was_visible = hide_main_if_visible(app);
+    if closed_overlay && !was_visible {
+        thread::sleep(Duration::from_millis(120));
+    }
     let cursor = app.cursor_position().ok().map(|pos| (pos.x, pos.y));
     let result = capture_fullscreen_image(scope, cursor);
     let (image, source_name) = match result {
@@ -1002,22 +1391,37 @@ fn start_delayed_capture_impl(
 
     let hud_w = 252.0;
     let hud_h = 92.0;
-    let (hud_x, hud_y) = resolve_bottom_right_position(app, None, hud_w, hud_h);
     let hud_builder =
         WebviewWindowBuilder::new(app, "countdown", WebviewUrl::App("index.html".into()))
-            .title("GodseonSnap Countdown")
+            .title("Godseon Snap Countdown")
             .decorations(false)
             .resizable(false)
             .shadow(false)
             .transparent(true)
             .always_on_top(true)
             .skip_taskbar(true)
+            .focused(false)
             .inner_size(hud_w, hud_h)
-            .position(hud_x, hud_y)
-            .visible(!cfg!(target_os = "macos"));
+            .visible(false);
+    #[cfg(target_os = "macos")]
+    let hud_builder = {
+        let (hud_x, hud_y) = resolve_bottom_right_position(app, None, hud_w, hud_h);
+        hud_builder.position(hud_x, hud_y)
+    };
     match hud_builder.build() {
         Ok(win) => {
+            #[cfg(target_os = "macos")]
             present_macos_floating_window(app, &win, FloatingWindowRole::FloatingHud, false);
+            #[cfg(not(target_os = "macos"))]
+            {
+                let (hx, hy, hw, hh) = resolve_bottom_right_physical_position(app, hud_w, hud_h);
+                place_window_physical(&win, hx, hy, hw, hh);
+                let _ = win.show();
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = win.hwnd() {
+                    win_platform::promote_topmost(hwnd.0, false);
+                }
+            }
         }
         Err(err) => {
             *capture_state
@@ -1171,6 +1575,9 @@ fn dispatch_deep_link_url(app: &AppHandle, raw_url: &str) {
             return;
         }
         DeepLinkAction::OpenSettings => {
+            app.state::<AppLifecycleState>()
+                .pending_open_settings
+                .store(true, Ordering::SeqCst);
             focus_main_window(app);
             let _ = app.emit("open-settings", ());
             return;
@@ -1240,6 +1647,11 @@ fn check_screen_capture_permission() -> bool {
 #[tauri::command]
 fn request_screen_capture_permission(open_settings: Option<bool>) -> bool {
     capture::request_screen_capture_permission(open_settings.unwrap_or(true))
+}
+
+#[tauri::command]
+fn take_pending_open_settings(state: tauri::State<'_, AppLifecycleState>) -> bool {
+    state.pending_open_settings.swap(false, Ordering::SeqCst)
 }
 
 #[tauri::command]
@@ -1613,7 +2025,10 @@ async fn quick_save_png(app: AppHandle, payload: RawBinaryPayload) -> Result<Str
 }
 
 #[tauri::command]
-async fn prepare_drag_file(app: AppHandle, payload: RawBinaryPayload) -> Result<String, String> {
+async fn prepare_drag_file(
+    app: AppHandle,
+    payload: RawBinaryPayload,
+) -> Result<PreparedDragFiles, String> {
     let meta: SourceNameMeta = payload.parse_meta()?;
     let png_bytes = payload.bytes;
     tauri::async_runtime::spawn_blocking(move || {
@@ -1621,8 +2036,7 @@ async fn prepare_drag_file(app: AppHandle, payload: RawBinaryPayload) -> Result<
             .path()
             .app_cache_dir()
             .unwrap_or_else(|_| std::env::temp_dir().join("godseon-snap"));
-        let path = prepare_drag_png_file(&cache_dir, &png_bytes, &meta.source_name)?;
-        Ok(path.display().to_string())
+        prepare_drag_png_with_icon(&cache_dir, &png_bytes, &meta.source_name)
     })
     .await
     .map_err(|err| format!("Drag export task failed: {err}"))?
@@ -1645,13 +2059,23 @@ async fn create_pin_window(app: AppHandle, payload: RawBinaryPayload) -> Result<
         .transparent(true)
         .always_on_top(true)
         .skip_taskbar(true)
+        .focused(false)
         .inner_size(win_w, win_h)
         .position(offset, offset)
-        .visible(!cfg!(target_os = "macos"));
+        .visible(false);
 
     match builder.build() {
         Ok(win) => {
+            #[cfg(target_os = "macos")]
             present_macos_floating_window(&app, &win, FloatingWindowRole::Pin, false);
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = win.show();
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = win.hwnd() {
+                    win_platform::promote_topmost(hwnd.0, false);
+                }
+            }
         }
         Err(err) => {
             pin_state.remove(meta.id);
@@ -1878,7 +2302,7 @@ fn build_tray_menu<R: tauri::Runtime, M: tauri::Manager<R>>(
     .build(manager)?;
     let sep1 = PredefinedMenuItem::separator(manager)?;
     let open_item =
-        MenuItemBuilder::with_id("open", label("GodseonSnap 열기", "Open GodseonSnap"))
+        MenuItemBuilder::with_id("open", label("Godseon Snap 열기", "Open Godseon Snap"))
             .build(manager)?;
     let quit_item = MenuItemBuilder::with_id("quit", label("종료", "Quit")).build(manager)?;
 
@@ -1964,7 +2388,18 @@ fn render_tray_icon(visual: TrayVisual) -> Image<'static> {
     let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
     let center = (SIZE as f32 - 1.0) * 0.5;
     let (r, g, b, opacity): (u8, u8, u8, f32) = match visual {
-        TrayVisual::Idle => (245, 247, 250, 1.0),
+        TrayVisual::Idle => {
+            #[cfg(target_os = "windows")]
+            if win_platform::is_system_light_theme() {
+                (24, 28, 36, 1.0)
+            } else {
+                (245, 247, 250, 1.0)
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                (245, 247, 250, 1.0)
+            }
+        }
         TrayVisual::RecordingOn => (255, 59, 48, 1.0),
         TrayVisual::RecordingOff => (255, 59, 48, 0.24),
         TrayVisual::Paused => (255, 159, 10, 1.0),
@@ -1990,8 +2425,16 @@ fn render_tray_icon(visual: TrayVisual) -> Image<'static> {
 }
 
 fn apply_tray_visual(tray: &tauri::tray::TrayIcon, visual: TrayVisual) {
-    let is_template = visual == TrayVisual::Idle;
-    let _ = tray.set_icon_with_as_template(Some(render_tray_icon(visual)), is_template);
+    let icon = render_tray_icon(visual);
+    #[cfg(target_os = "macos")]
+    {
+        let is_template = visual == TrayVisual::Idle;
+        let _ = tray.set_icon_with_as_template(Some(icon), is_template);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = tray.set_icon(Some(icon));
+    }
 }
 
 fn current_language_is_korean(app: &AppHandle) -> bool {
@@ -2012,14 +2455,14 @@ fn toggle_recording_pause_impl(app: &AppHandle) -> Result<(), String> {
         apply_tray_visual(&tray, visual);
         let tooltip = if current_language_is_korean(app) {
             if snap.paused {
-                "GodseonSnap · 녹화 일시정지 (클릭하여 중단)"
+                "Godseon Snap · 녹화 일시정지 (클릭하여 중단)"
             } else {
-                "GodseonSnap · 녹화 중 (클릭하여 중단)"
+                "Godseon Snap · 녹화 중 (클릭하여 중단)"
             }
         } else if snap.paused {
-            "GodseonSnap · Recording Paused (Click to Stop)"
+            "Godseon Snap · Recording Paused (Click to Stop)"
         } else {
-            "GodseonSnap · Recording (Click to Stop)"
+            "Godseon Snap · Recording (Click to Stop)"
         };
         let _ = tray.set_tooltip(Some(tooltip));
     }
@@ -2036,9 +2479,9 @@ fn enter_recording_tray_mode(app: &AppHandle) {
         let _ = tray.set_menu(None::<tauri::menu::Menu<tauri::Wry>>);
         apply_tray_visual(&tray, TrayVisual::RecordingOn);
         let _ = tray.set_tooltip(Some(if ko {
-            "GodseonSnap · 녹화 중 (클릭하여 중단)"
+            "Godseon Snap · 녹화 중 (클릭하여 중단)"
         } else {
-            "GodseonSnap · Recording (Click to Stop)"
+            "Godseon Snap · Recording (Click to Stop)"
         }));
     }
 
@@ -2098,7 +2541,7 @@ fn exit_recording_tray_mode(app: &AppHandle) {
         if let Ok(menu) = build_tray_menu(app, ko) {
             let _ = tray.set_menu(Some(menu));
         }
-        let _ = tray.set_tooltip(Some("GodseonSnap"));
+        let _ = tray.set_tooltip(Some("Godseon Snap"));
     }
 }
 
@@ -2137,9 +2580,9 @@ fn build_macos_app_menu<R: tauri::Runtime>(
         .accelerator("CmdOrCtrl+Q")
         .build(app_handle)?;
     let quit_label = if ko {
-        "GodseonSnap 완전 종료"
+        "Godseon Snap 완전 종료"
     } else {
-        "Quit GodseonSnap"
+        "Quit Godseon Snap"
     };
     let quit_item = MenuItemBuilder::with_id("quit_app_menu", quit_label)
         .accelerator("CmdOrCtrl+Option+Q")
@@ -2223,7 +2666,7 @@ fn setup_tray(app: &tauri::App, ko: bool) -> tauri::Result<()> {
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
-        .tooltip("GodseonSnap")
+        .tooltip("Godseon Snap")
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left | MouseButton::Right,
@@ -2365,15 +2808,18 @@ fn setup_tray(app: &tauri::App, ko: bool) -> tauri::Result<()> {
             }
         });
 
-    builder = builder
-        .icon(render_tray_icon(TrayVisual::Idle))
-        .icon_as_template(true);
+    builder = builder.icon(render_tray_icon(TrayVisual::Idle));
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_as_template(true);
+    }
 
     builder.build(app)?;
     Ok(())
 }
 
 const BACKGROUND_LAUNCH_ARG: &str = "--background";
+const LEGACY_AUTOSTART_APP_NAME: &str = "GodseonSnap";
 
 fn has_background_launch_arg(args: &[String]) -> bool {
     args.iter().any(|arg| arg == BACKGROUND_LAUNCH_ARG)
@@ -2383,9 +2829,90 @@ fn should_show_main_window_on_start(args: &[String], has_startup_deep_links: boo
     !has_background_launch_arg(args) && !has_startup_deep_links
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn autostart_entry_needs_background_arg(content: &str) -> bool {
     !content.contains(BACKGROUND_LAUNCH_ARG)
+}
+
+fn migrate_legacy_autostart_entry(app: &AppHandle) {
+    if app.package_info().name == LEGACY_AUTOSTART_APP_NAME {
+        return;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(home_dir) = app.path().home_dir() else {
+            return;
+        };
+        let legacy_plist = home_dir
+            .join("Library")
+            .join("LaunchAgents")
+            .join(format!("{LEGACY_AUTOSTART_APP_NAME}.plist"));
+        if !legacy_plist.exists() {
+            return;
+        }
+        if !app.autolaunch().is_enabled().unwrap_or(false)
+            && let Err(err) = app.autolaunch().enable()
+        {
+            eprintln!("Failed to migrate macOS autostart entry: {err}");
+            return;
+        }
+        if let Err(err) = std::fs::remove_file(&legacy_plist) {
+            eprintln!("Failed to remove legacy macOS autostart entry: {err}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let mut legacy_paths = Vec::new();
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|val| !val.is_empty()) {
+            legacy_paths.push(
+                PathBuf::from(xdg)
+                    .join("autostart")
+                    .join(format!("{LEGACY_AUTOSTART_APP_NAME}.desktop")),
+            );
+        }
+        if let Ok(home_dir) = app.path().home_dir() {
+            let home_desktop = home_dir
+                .join(".config")
+                .join("autostart")
+                .join(format!("{LEGACY_AUTOSTART_APP_NAME}.desktop"));
+            if !legacy_paths.contains(&home_desktop) {
+                legacy_paths.push(home_desktop);
+            }
+        }
+        let existing: Vec<PathBuf> = legacy_paths
+            .into_iter()
+            .filter(|path| path.exists())
+            .collect();
+        if existing.is_empty() {
+            return;
+        }
+        if !app.autolaunch().is_enabled().unwrap_or(false)
+            && let Err(err) = app.autolaunch().enable()
+        {
+            eprintln!("Failed to migrate Linux autostart entry: {err}");
+            return;
+        }
+        for legacy_path in existing {
+            if let Err(err) = std::fs::remove_file(&legacy_path) {
+                eprintln!("Failed to remove legacy Linux autostart entry: {err}");
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if win_platform::read_autostart_run_value(LEGACY_AUTOSTART_APP_NAME).is_none() {
+            return;
+        }
+        if !app.autolaunch().is_enabled().unwrap_or(false)
+            && let Err(err) = app.autolaunch().enable()
+        {
+            eprintln!("Failed to migrate Windows autostart entry: {err}");
+            return;
+        }
+        win_platform::delete_autostart_run_value(LEGACY_AUTOSTART_APP_NAME);
+    }
 }
 
 fn sync_autostart_background_arg(app: &AppHandle) {
@@ -2432,7 +2959,10 @@ fn sync_autostart_background_arg(app: &AppHandle) {
 
     #[cfg(target_os = "windows")]
     {
-        if let Err(err) = app.autolaunch().enable() {
+        let needs_sync = win_platform::read_autostart_run_value(&app.package_info().name)
+            .map(|content| autostart_entry_needs_background_arg(&content))
+            .unwrap_or(true);
+        if needs_sync && let Err(err) = app.autolaunch().enable() {
             eprintln!("Failed to sync Windows autostart background arg: {err}");
         }
     }
@@ -2526,6 +3056,7 @@ pub fn run() {
                 let _ = capture::request_screen_capture_permission(false);
             }
 
+            migrate_legacy_autostart_entry(app.handle());
             sync_autostart_background_arg(app.handle());
 
             let deep_link_app = app.handle().clone();
@@ -2551,6 +3082,7 @@ pub fn run() {
             app_info,
             check_screen_capture_permission,
             request_screen_capture_permission,
+            take_pending_open_settings,
             relaunch_app,
             get_settings,
             update_settings,
@@ -2593,7 +3125,7 @@ pub fn run() {
             close_recording_toast
         ])
         .build(tauri::generate_context!())
-        .expect("error while building GodseonSnap");
+        .expect("error while building Godseon Snap");
 
     app.run(|app_handle, event| match event {
         RunEvent::ExitRequested { code, api, .. } => {
@@ -2623,9 +3155,9 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        autostart_entry_needs_background_arg, compute_bottom_right_position,
-        has_background_launch_arg, initial_pin_size, pick_focused_monitor_id,
-        resolve_linux_display_server, resolve_post_capture_actions,
+        autostart_entry_needs_background_arg, compute_bottom_right_physical_position,
+        compute_bottom_right_position, has_background_launch_arg, initial_pin_size,
+        pick_focused_monitor_id, resolve_linux_display_server, resolve_post_capture_actions,
         should_show_main_window_on_start, MonitorSnapshotMeta,
     };
 
@@ -2664,6 +3196,8 @@ mod tests {
             logical_y: 0.0,
             logical_width: 1440.0,
             logical_height: 900.0,
+            physical_x: 0,
+            physical_y: 0,
             pixel_width: 2880,
             pixel_height: 1800,
             scale_factor: 2.0,
@@ -2676,6 +3210,8 @@ mod tests {
             logical_y: 0.0,
             logical_width: 1920.0,
             logical_height: 1080.0,
+            physical_x: 1440,
+            physical_y: 0,
             pixel_width: 1920,
             pixel_height: 1080,
             scale_factor: 1.0,
@@ -2687,6 +3223,38 @@ mod tests {
         assert_eq!(pick_focused_monitor_id(&monitors, Some((500.0, 500.0))), Some(1));
         assert_eq!(pick_focused_monitor_id(&monitors, Some((9999.0, 9999.0))), Some(1));
         assert_eq!(pick_focused_monitor_id(&monitors, None), Some(1));
+
+        let win_primary = MonitorSnapshotMeta {
+            id: 10,
+            name: "FHD".to_string(),
+            logical_x: 0.0,
+            logical_y: 0.0,
+            logical_width: 1920.0,
+            logical_height: 1080.0,
+            physical_x: 0,
+            physical_y: 0,
+            pixel_width: 1920,
+            pixel_height: 1080,
+            scale_factor: 1.0,
+            is_primary: true,
+        };
+        let win_4k_scaled = MonitorSnapshotMeta {
+            id: 20,
+            name: "4K 150%".to_string(),
+            logical_x: 1280.0,
+            logical_y: 0.0,
+            logical_width: 2560.0,
+            logical_height: 1440.0,
+            physical_x: 1920,
+            physical_y: 0,
+            pixel_width: 3840,
+            pixel_height: 2160,
+            scale_factor: 1.5,
+            is_primary: false,
+        };
+        let win_monitors = vec![win_primary, win_4k_scaled];
+        assert_eq!(pick_focused_monitor_id(&win_monitors, Some((1500.0, 500.0))), Some(10));
+        assert_eq!(pick_focused_monitor_id(&win_monitors, Some((2500.0, 500.0))), Some(20));
 
         let no_primary = vec![secondary];
         assert_eq!(pick_focused_monitor_id(&no_primary, None), Some(2));
@@ -2747,6 +3315,18 @@ mod tests {
         assert_eq!(
             compute_bottom_right_position(0.0, 0.0, 300.0, 80.0, 400.0, 100.0, 20.0),
             (0.0, 20.0)
+        );
+    }
+
+    #[test]
+    fn bottom_right_physical_position_handles_mixed_dpi_and_negative_coords() {
+        assert_eq!(
+            compute_bottom_right_physical_position(1920, 0, 3840, 2100, 440.0, 132.0, 1.5, 20.0),
+            (5070, 1872, 660, 198)
+        );
+        assert_eq!(
+            compute_bottom_right_physical_position(-1920, 0, 1920, 1040, 252.0, 92.0, 1.0, 20.0),
+            (-272, 928, 252, 92)
         );
     }
 

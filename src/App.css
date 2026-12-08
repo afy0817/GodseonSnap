@@ -83,7 +83,7 @@ body,
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", "Malgun Gothic", sans-serif;
   font-size: 12px;
   line-height: 1.4;
   overflow: hidden;
@@ -1502,6 +1502,7 @@ button.danger-btn:hover:not(:disabled) {
   color: var(--text-secondary);
   font-size: 11.5px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .panel-footer {
