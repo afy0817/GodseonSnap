@@ -156,7 +156,13 @@ jobs:
       - run: pnpm run test:ts
       - run: pnpm run build
       - name: Run Rust release tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release --lib
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --release --lib --no-run
+          while IFS= read -r exe; do
+            dir="$(dirname "$exe")"
+            cp "$ORT_ROOT_POSIX/lib/onnxruntime.dll" "$ORT_ROOT_POSIX/lib/onnxruntime_providers_shared.dll" "$dir/"
+          done < <(find src-tauri/target/release -type f -name 'godseon_snap_lib*.exe')
+          cargo test --manifest-path src-tauri/Cargo.toml --release --lib
       - name: Build GodseonSnap.exe and pack MSIX
         env:
           MSSTORE_IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME || 'GodSeon.GodseonSnap' }}

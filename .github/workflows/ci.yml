@@ -98,4 +98,12 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --release --lib --target aarch64-apple-darwin
       - name: Run Rust release tests (Windows / Linux)
         if: runner.os != 'macOS'
-        run: cargo test --manifest-path src-tauri/Cargo.toml --release --lib
+        run: |
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            cargo test --manifest-path src-tauri/Cargo.toml --release --lib --no-run
+            while IFS= read -r exe; do
+              dir="$(dirname "$exe")"
+              cp "$ORT_ROOT_POSIX/lib/onnxruntime.dll" "$ORT_ROOT_POSIX/lib/onnxruntime_providers_shared.dll" "$dir/"
+            done < <(find src-tauri/target/release -type f -name 'godseon_snap_lib*.exe')
+          fi
+          cargo test --manifest-path src-tauri/Cargo.toml --release --lib
