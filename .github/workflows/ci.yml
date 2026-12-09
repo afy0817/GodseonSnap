@@ -71,6 +71,7 @@ jobs:
           bash scripts/fetch-ort-windows.sh
           ORT_ROOT_POSIX="${GITHUB_WORKSPACE//\\//}/.ort-win-cache/onnxruntime-win-x64-1.32.0"
           ORT_LIB_WIN="$(cygpath -w "$ORT_ROOT_POSIX/lib")"
+          echo "ORT_ROOT_POSIX=$ORT_ROOT_POSIX" >> "$GITHUB_ENV"
           echo "ORT_LIB_LOCATION=$ORT_LIB_WIN" >> "$GITHUB_ENV"
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "ORT_SKIP_DOWNLOAD=1" >> "$GITHUB_ENV"
