@@ -7,6 +7,7 @@ export interface AppInfo {
   displayServer: DisplayServer;
   screenCapturePermission: boolean;
   systemLocale: string;
+  managedByStore: boolean;
 }
 
 export type LanguagePreference = "auto" | "ko" | "en";

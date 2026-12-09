@@ -42,11 +42,8 @@ jobs:
           if [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
             rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
           fi
-      - name: Ensure bundled OCR models exist
-        run: |
-          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
-            bash scripts/fetch-ocr-models.sh
-          fi
+      - name: Ensure bundled OCR models exist and match SHA-256
+        run: bash scripts/fetch-ocr-models.sh
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test:ts
       - run: pnpm run build
@@ -113,12 +110,8 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    permissions:
-      contents: read
-      actions: read
     env:
-      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
-      ORT_CACHE_DIR: ${{ github.workspace }}/.ort-cache
+      MSSTORE_PUBLISH: ${{ secrets.MSSTORE_TENANT_ID != '' && secrets.MSSTORE_CLIENT_ID != '' && secrets.MSSTORE_CLIENT_SECRET != '' && vars.MSSTORE_PRODUCT_ID != '' }}
     defaults:
       run:
         shell: bash
@@ -133,128 +126,85 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-          shared-key: "release-v2"
+          shared-key: "release-v3-ort132"
           add-job-id-key: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/cache@v4
         with:
-          path: .ort-cache
-          key: ort-cache-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          path: .ort-win-cache
+          key: ort-win-1.32.0
+      - name: Prepare official MIT ONNX Runtime (Windows)
+        run: |
+          bash scripts/fetch-ort-windows.sh
+          ORT_ROOT_POSIX="${GITHUB_WORKSPACE//\\//}/.ort-win-cache/onnxruntime-win-x64-1.32.0"
+          ORT_LIB_WIN="$(cygpath -w "$ORT_ROOT_POSIX/lib")"
+          echo "ORT_ROOT_POSIX=$ORT_ROOT_POSIX" >> "$GITHUB_ENV"
+          echo "ORT_LIB_LOCATION=$ORT_LIB_WIN" >> "$GITHUB_ENV"
+          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
+          echo "ORT_SKIP_DOWNLOAD=1" >> "$GITHUB_ENV"
+          echo "$ORT_LIB_WIN" >> "$GITHUB_PATH"
       - name: Ensure ort-sys cache consistency
         run: |
-          if [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
+          if grep -FL "$ORT_LIB_LOCATION" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
             rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
           fi
-      - name: Ensure bundled OCR models exist
-        run: |
-          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
-            bash scripts/fetch-ocr-models.sh
-          fi
-      - name: Version and Inno Setup
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          NUMVER="${VERSION%%[!0-9.]*}"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "NUMVER=$NUMVER" >> "$GITHUB_ENV"
-          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-          if [ ! -f "$ISCC" ]; then choco install innosetup -y --no-progress; fi
-          echo "ISCC=$ISCC" >> "$GITHUB_ENV"
+      - name: Ensure bundled OCR models exist and match SHA-256
+        run: bash scripts/fetch-ocr-models.sh
+      - name: Version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test:ts
       - run: pnpm run build
       - name: Run Rust release tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --release --lib
-      - name: Build GodseonSnap.exe and stage bundled resources
+      - name: Build GodseonSnap.exe and pack MSIX
+        env:
+          MSSTORE_IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME || 'GodSeon.GodseonSnap' }}
+          MSSTORE_PUBLISHER: ${{ vars.MSSTORE_PUBLISHER || 'CN=FDAF052C-817C-4BBA-BD93-DF5BDCD10A92' }}
+          MSSTORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME || 'GodSeon' }}
         run: |
           pnpm run tauri build --no-bundle --config src-tauri/tauri.ci.conf.json
-          mkdir -p build/windows/resources/ocr release
-          cp src-tauri/target/release/godseon-snap.exe build/windows/GodseonSnap.exe
-          cp src-tauri/target/release/*.dll build/windows/ 2>/dev/null || true
-          cp LICENSE build/windows/LICENSE.txt
-          cp src-tauri/resources/ocr/* build/windows/resources/ocr/
-
-      - name: Prepare binaries for signing
-        if: env.SIGN == 'true'
-        run: |
-          mkdir -p build/sign1 build/uninst
-          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$ISCC" "/DAppVersion=$VERSION" "/DAppNumVersion=$NUMVER" /DSignUninstaller packaging/windows/GodseonSnap.iss > build/iscc-uninst.log 2>&1 || true
-          UNINST="$(ls build/uninst/uninst-*.e32 build/uninst/uninst-*.e64 2>/dev/null | head -1)"
-          if [ -z "$UNINST" ]; then cat build/iscc-uninst.log; exit 1; fi
-          echo "UNINST=$UNINST" >> "$GITHUB_ENV"
-          cp build/windows/GodseonSnap.exe build/sign1/GodseonSnap.exe
-          cp "$UNINST" build/sign1/uninstaller.exe
-      - name: Upload unsigned binaries
-        id: unsigned1
-        if: env.SIGN == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: unsigned-binaries
-          path: build/sign1/
-      - name: Sign binaries via SignPath
-        if: env.SIGN == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'GodseonSnap' }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
-          artifact-configuration-slug: binaries
-          github-artifact-id: ${{ steps.unsigned1.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 3600
-          output-artifact-directory: build/signed1
-          parameters: |
-            version: "${{ env.NUMVER }}"
-      - name: Use signed binaries
-        if: env.SIGN == 'true'
-        run: |
-          cp build/signed1/GodseonSnap.exe build/windows/GodseonSnap.exe
-          cp build/signed1/uninstaller.exe "$UNINST"
-
-      - name: Build portable zip
-        run: |
-          (cd build/windows && 7z a -tzip -mx=7 "../../release/GodseonSnap-$VERSION-windows-portable.zip" . > /dev/null)
-
-      - name: Build Inno Setup installer
-        run: |
-          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$ISCC" "/DAppVersion=$VERSION" "/DAppNumVersion=$NUMVER" ${{ env.SIGN == 'true' && '/DSignUninstaller' || '' }} packaging/windows/GodseonSnap.iss
-
-      - name: Prepare installer for signing
-        if: env.SIGN == 'true'
-        run: mkdir -p build/sign2 && cp "release/GodseonSnap-$VERSION-windows-setup.exe" build/sign2/setup.exe
-      - name: Upload unsigned installer
-        id: unsigned2
-        if: env.SIGN == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: unsigned-installer
-          path: build/sign2/
-      - name: Sign installer via SignPath
-        if: env.SIGN == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'GodseonSnap' }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
-          artifact-configuration-slug: installer
-          github-artifact-id: ${{ steps.unsigned2.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 3600
-          output-artifact-directory: build/signed2
-          parameters: |
-            version: "${{ env.NUMVER }}"
-      - name: Use signed installer
-        if: env.SIGN == 'true'
-        run: cp build/signed2/setup.exe "release/GodseonSnap-$VERSION-windows-setup.exe"
-
+          node scripts/pack-msix.mjs
       - uses: actions/upload-artifact@v7
         with:
-          name: release-windows
-          path: |
-            release/*.exe
-            release/*.zip
+          name: msix-windows
+          path: release/*.msix
+          retention-days: 90
           if-no-files-found: error
+      - name: Setup Microsoft Store CLI
+        if: env.MSSTORE_PUBLISH == 'true' && !contains(github.ref_name, '-')
+        uses: microsoft/microsoft-store-apppublisher@v1.4
+      - name: Publish MSIX to Microsoft Store
+        if: env.MSSTORE_PUBLISH == 'true' && !contains(github.ref_name, '-')
+        shell: pwsh
+        env:
+          MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          MSSTORE_SELLER_ID: ${{ vars.MSSTORE_SELLER_ID || '97927150' }}
+          MSSTORE_CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          MSSTORE_CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+          MSSTORE_PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID }}
+        run: |
+          $tokenResp = Invoke-RestMethod -Method Post `
+            -Uri "https://login.microsoftonline.com/$env:MSSTORE_TENANT_ID/oauth2/v2.0/token" `
+            -Body @{
+              grant_type    = 'client_credentials'
+              client_id     = $env:MSSTORE_CLIENT_ID
+              client_secret = $env:MSSTORE_CLIENT_SECRET
+              scope         = 'https://manage.devcenter.microsoft.com/.default'
+            }
+          $app = Invoke-RestMethod -Method Get `
+            -Uri "https://manage.devcenter.microsoft.com/v1.0/my/applications/$env:MSSTORE_PRODUCT_ID" `
+            -Headers @{ Authorization = "Bearer $($tokenResp.access_token)" }
+          if (-not $app.lastPublishedApplicationSubmission) {
+            Write-Host "::notice::Initial Microsoft Store submission has not been published yet. Skipping automated msstore publish; upload the msix-windows artifact manually in Partner Center."
+            exit 0
+          }
+          msstore reconfigure `
+            --tenantId "$env:MSSTORE_TENANT_ID" `
+            --sellerId "$env:MSSTORE_SELLER_ID" `
+            --clientId "$env:MSSTORE_CLIENT_ID" `
+            --clientSecret "$env:MSSTORE_CLIENT_SECRET"
+          msstore publish "release/GodseonSnap-$env:VERSION-x64.msix" --appId "$env:MSSTORE_PRODUCT_ID"
 
   linux:
     runs-on: ubuntu-24.04
@@ -301,11 +251,8 @@ jobs:
           if [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
             rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
           fi
-      - name: Ensure bundled OCR models exist
-        run: |
-          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
-            bash scripts/fetch-ocr-models.sh
-          fi
+      - name: Ensure bundled OCR models exist and match SHA-256
+        run: bash scripts/fetch-ocr-models.sh
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test:ts
       - run: pnpm run build

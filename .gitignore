@@ -32,3 +32,5 @@ GEMINI.md
 # Release build outputs (GitHub Actions)
 /build
 /release
+/.ort-cache
+/.ort-win-cache

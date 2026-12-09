@@ -2198,7 +2198,7 @@ dependencies = [
 
 [[package]]
 name = "godseon-snap"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "arboard",
  "chrono",
@@ -2223,6 +2223,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "windows 0.62.2",
  "xcap",
 ]
 

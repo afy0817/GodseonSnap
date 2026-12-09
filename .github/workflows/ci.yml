@@ -8,6 +8,8 @@ on:
       - "src-tauri/**"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "scripts/fetch-ocr-models.sh"
+      - "scripts/fetch-ort-windows.sh"
       - ".github/workflows/ci.yml"
   pull_request:
     branches: [main]
@@ -50,24 +52,41 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-          shared-key: "release-v2"
+          shared-key: ${{ runner.os == 'Windows' && 'release-v3-ort132' || 'release-v2' }}
           add-job-id-key: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/cache@v4
+        if: runner.os != 'Windows'
         with:
           path: .ort-cache
           key: ort-cache-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - uses: actions/cache@v4
+        if: runner.os == 'Windows'
+        with:
+          path: .ort-win-cache
+          key: ort-win-1.32.0
+      - name: Prepare official MIT ONNX Runtime (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          bash scripts/fetch-ort-windows.sh
+          ORT_ROOT_POSIX="${GITHUB_WORKSPACE//\\//}/.ort-win-cache/onnxruntime-win-x64-1.32.0"
+          ORT_LIB_WIN="$(cygpath -w "$ORT_ROOT_POSIX/lib")"
+          echo "ORT_LIB_LOCATION=$ORT_LIB_WIN" >> "$GITHUB_ENV"
+          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
+          echo "ORT_SKIP_DOWNLOAD=1" >> "$GITHUB_ENV"
+          echo "$ORT_LIB_WIN" >> "$GITHUB_PATH"
       - name: Ensure ort-sys cache consistency
         run: |
-          if [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            if grep -FL "$ORT_LIB_LOCATION" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
+              rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
+            fi
+          elif [ ! -d "$ORT_CACHE_DIR/dfbin" ] || grep -FL "$ORT_CACHE_DIR" src-tauri/target/*/build/ort-sys-*/output src-tauri/target/*/*/build/ort-sys-*/output 2>/dev/null | grep -q .; then
             rm -rf src-tauri/target/*/build/ort-sys-* src-tauri/target/*/*/build/ort-sys-*
           fi
 
-      - name: Ensure bundled OCR models exist
-        run: |
-          if [ ! -f src-tauri/resources/ocr/det.onnx ] || [ ! -f src-tauri/resources/ocr/rec_korean.onnx ] || [ ! -f src-tauri/resources/ocr/dict_korean.txt ]; then
-            bash scripts/fetch-ocr-models.sh
-          fi
+      - name: Ensure bundled OCR models exist and match SHA-256
+        run: bash scripts/fetch-ocr-models.sh
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test:ts

@@ -24,6 +24,7 @@ interface SettingsPanelProps {
   t: UiMessages;
   currentVersion: string;
   os: string | undefined;
+  managedByStore: boolean;
   settings: Settings;
   autostartEnabled: boolean;
   updateCheck: UpdateCheckState;
@@ -54,6 +55,7 @@ export default function SettingsPanel({
   t,
   currentVersion,
   os,
+  managedByStore,
   settings,
   autostartEnabled,
   updateCheck,
@@ -212,52 +214,54 @@ export default function SettingsPanel({
         <div className="notice">{s.trayResidentHint}</div>
       </div>
 
-      <div className="panel-section">
-        <div className="section-title">{s.sectionUpdate}</div>
-        <div className="update-summary-row">
-          <span>{s.currentVersion(currentVersion)}</span>
-          <button
-            type="button"
-            disabled={updateCheck.state === "checking"}
-            onClick={onCheckUpdateNow}
-          >
-            {updateCheck.state === "checking" ? s.checking : s.checkNow}
-          </button>
-        </div>
-        <div className="notice">{updateSummaryText}</div>
-        {foundRelease && (
-          <div className="folder-row">
+      {!managedByStore && (
+        <div className="panel-section">
+          <div className="section-title">{s.sectionUpdate}</div>
+          <div className="update-summary-row">
+            <span>{s.currentVersion(currentVersion)}</span>
             <button
               type="button"
-              className="primary"
-              onClick={() => void openUrl(downloadUrlForOs(foundRelease, os))}
+              disabled={updateCheck.state === "checking"}
+              onClick={onCheckUpdateNow}
             >
-              {s.download}
-            </button>
-            <button type="button" onClick={() => void openUrl(foundRelease.page)}>
-              {s.releaseNotes}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void onSkipUpdateVersion(isSkippedRelease ? null : foundRelease.version)
-              }
-            >
-              {isSkippedRelease ? s.unskipVersion : s.skipVersion}
+              {updateCheck.state === "checking" ? s.checking : s.checkNow}
             </button>
           </div>
-        )}
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={draft.checkUpdatesOnStart}
-            onChange={(event) =>
-              setDraft((prev) => ({ ...prev, checkUpdatesOnStart: event.target.checked }))
-            }
-          />
-          {s.checkOnStart}
-        </label>
-      </div>
+          <div className="notice">{updateSummaryText}</div>
+          {foundRelease && (
+            <div className="folder-row">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void openUrl(downloadUrlForOs(foundRelease, os))}
+              >
+                {s.download}
+              </button>
+              <button type="button" onClick={() => void openUrl(foundRelease.page)}>
+                {s.releaseNotes}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void onSkipUpdateVersion(isSkippedRelease ? null : foundRelease.version)
+                }
+              >
+                {isSkippedRelease ? s.unskipVersion : s.skipVersion}
+              </button>
+            </div>
+          )}
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={draft.checkUpdatesOnStart}
+              onChange={(event) =>
+                setDraft((prev) => ({ ...prev, checkUpdatesOnStart: event.target.checked }))
+              }
+            />
+            {s.checkOnStart}
+          </label>
+        </div>
+      )}
 
       <div className="panel-section">
         <div className="section-title">{s.sectionRecording}</div>

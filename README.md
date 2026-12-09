@@ -37,7 +37,7 @@ Raycast · Alfred · macOS 단축어 · 셸 스크립트에서 `godseonsnap://` 
 | OS | 파일 | 안내 |
 |---|---|---|
 | macOS (Apple Silicon) | `GodseonSnap-<버전>-macos-arm64.dmg` | 고정 자체 서명(공증 전). 처음 열 때 막히면 시스템 설정 → 개인정보 보호 및 보안 → **그래도 열기**, 또는 `xattr -dr com.apple.quarantine "/Applications/Godseon Snap.app"`. 화면 기록 권한 허용 필요 |
-| Windows 10 / 11 (x64) | `GodseonSnap-<버전>-windows-setup.exe` · `-windows-portable.zip` | 사용자 폴더(`%LOCALAPPDATA%\Programs\GodseonSnap`)에 관리자 권한 없이 설치 |
+| Windows 10 / 11 (x64) | **Microsoft Store** (MSIX) | Microsoft Store에서 설치합니다 (Microsoft 인증 · 서명, 자동 업데이트, `godseonsnap://` 스킴, `StartupTask` 자동 실행 지원) |
 | Ubuntu 24.04 (x64) | `GodseonSnap-<버전>-linux-amd64.deb` · `.AppImage` | X11 풀 기능, Wayland는 `xdg-desktop-portal` 폴백(앱 전역 단축키 · 임의 창 좌표 · 항상 위 핀은 Wayland 보안 모델상 제한됨) |
 
 ### 2. 화면 녹화용 FFmpeg 설치 (선택)
@@ -60,17 +60,13 @@ pnpm run build                     # TypeScript + Vite 빌드
 pnpm run tauri dev                 # 개발 모드 실행
 ```
 
-## Code signing policy
+## Windows 배포 (Microsoft Store · MSIX)
 
-Windows 릴리즈 파일(`GodseonSnap.exe`, 설치 파일, 제거 프로그램)은 SignPath Foundation 인증서로 서명합니다.
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- 이 저장소의 소스에서 GitHub Actions가 빌드한 파일만 서명하며, 각 릴리즈의 서명 요청은 승인자가 직접 승인합니다.
-- Committers and reviewers: [afy0817](https://github.com/afy0817)
-- Approvers: [afy0817](https://github.com/afy0817)
-- Privacy: Godseon Snap은 캡처 이미지 · 녹화 영상 · OCR 텍스트 · 사용 정보를 네트워크로 보내지 않습니다. 앱을 켤 때 GitHub에 새 버전이 있는지만 한 번 묻습니다(설정에서 끌 수 있음) — [개인정보처리방침](PRIVACY.md).
+- `v*` 태그마다 공식 MIT Microsoft ONNX Runtime 1.32.0 DLL · 오프라인 OCR 모델 · `packaging/windows/AppxManifest.xml`로 `.msix`를 만들어 워크플로 아티팩트(`msix-windows`)에 보관합니다.
+- Partner Center 등록 및 Microsoft Entra ID 연결 후 GitHub Secrets(`MSSTORE_TENANT_ID` · `MSSTORE_CLIENT_ID` · `MSSTORE_CLIENT_SECRET`)와 Variable(`MSSTORE_PRODUCT_ID`)을 설정하면 정식 태그 push마다 `msstore-cli`로 자동 제출됩니다.
+- MSIX 실행 시 `GetCurrentPackageFullName`으로 자동 감지해 앱 내 GitHub 업데이트 확인을 숨기고, 로그인 자동 실행은 Windows `StartupTask`로 동작합니다. 개인정보 안내는 [개인정보처리방침](PRIVACY.md)을 참고하세요.
 
 ## 라이선스
 
 [MIT](LICENSE).
-번들된 PaddleOCR/RapidOCR ONNX 모델과 `rapidocr-core` · `xcap` · `cpal` · `ort` · `rxing` · `rqrr` · Tauri · React 등 포함된 오픈소스 구성 요소는 MIT 또는 Apache-2.0 계열 라이선스를 따릅니다.
+번들된 PaddleOCR/RapidOCR ONNX 모델, 공식 Microsoft ONNX Runtime(MIT), `rapidocr-core` · `xcap` · `cpal` · `ort` · `rxing` · `rqrr` · Tauri · React 등 포함된 오픈소스 구성 요소는 MIT 또는 Apache-2.0 계열 라이선스를 따릅니다.

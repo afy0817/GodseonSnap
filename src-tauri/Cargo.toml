@@ -1,6 +1,6 @@
 [package]
 name = "godseon-snap"
-version = "0.1.8"
+version = "0.1.9"
 description = "Cross-platform screenshot, annotation, OCR, QR and screen recording tool"
 authors = ["GodSeon"]
 license = "MIT"
@@ -43,6 +43,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 
 [target.'cfg(target_os = "windows")'.dependencies]
 xcap = { version = "0.9", features = ["wgc"] }
+windows = { version = "0.62", features = ["ApplicationModel", "ApplicationModel_Activation", "Foundation"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { version = "3.7", features = ["wayland-data-control"] }

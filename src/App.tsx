@@ -224,7 +224,7 @@ function MainShell() {
       if (latestMeta) {
         void loadLatestImage(latestMeta);
       }
-      if (loadedSettings.checkUpdatesOnStart) {
+      if (loadedSettings.checkUpdatesOnStart && !appInfo.managedByStore) {
         void runUpdateCheck();
       }
 
@@ -399,9 +399,10 @@ function MainShell() {
     setErrorMessage(err);
   }, [clearStatusToast]);
 
-  const pendingUpdate = info
-    ? pendingUpdateRelease(updateCheck, info.version, settings?.skippedUpdateVersion ?? null)
-    : null;
+  const pendingUpdate =
+    info && !info.managedByStore
+      ? pendingUpdateRelease(updateCheck, info.version, settings?.skippedUpdateVersion ?? null)
+      : null;
 
   const isEditing = Boolean(captureMeta && captureBuffer);
   const kbd = (acc: string | undefined) => formatShortcutBadge(acc, info?.os, t.banners.unassigned);
@@ -692,6 +693,7 @@ function MainShell() {
             t={t}
             currentVersion={info?.version ?? "0.1.8"}
             os={info?.os}
+            managedByStore={info?.managedByStore ?? false}
             settings={settings}
             autostartEnabled={autostartEnabled}
             updateCheck={updateCheck}

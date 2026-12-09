@@ -186,6 +186,7 @@ pub struct AppInfo {
     pub display_server: String,
     pub screen_capture_permission: bool,
     pub system_locale: String,
+    pub managed_by_store: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -295,6 +296,75 @@ mod win_platform {
             u_flags: u32,
         ) -> i32;
         fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentPackageFullName(
+            package_full_name_length: *mut u32,
+            package_full_name: *mut u16,
+        ) -> i32;
+    }
+
+    const MSIX_STARTUP_TASK_ID: &str = "GodseonSnapStartup";
+
+    pub fn is_packaged_windows_app() -> bool {
+        const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
+        const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
+        let mut len: u32 = 0;
+        let rc = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+        rc != APPMODEL_ERROR_NO_PACKAGE && (rc == 0 || rc == ERROR_INSUFFICIENT_BUFFER)
+    }
+
+    pub fn was_launched_by_startup_task() -> bool {
+        if !is_packaged_windows_app() {
+            return false;
+        }
+        use windows::ApplicationModel::Activation::ActivationKind;
+        use windows::ApplicationModel::AppInstance;
+        AppInstance::GetActivatedEventArgs()
+            .and_then(|args| args.Kind())
+            .is_ok_and(|kind| kind == ActivationKind::StartupTask)
+    }
+
+    pub fn get_msix_autostart_enabled() -> Result<bool, String> {
+        use windows::ApplicationModel::{StartupTask, StartupTaskState};
+        use windows::core::HSTRING;
+        let task = StartupTask::GetAsync(&HSTRING::from(MSIX_STARTUP_TASK_ID))
+            .map_err(|err| format!("Failed to query MSIX StartupTask: {err}"))?
+            .join()
+            .map_err(|err| format!("Failed to resolve MSIX StartupTask: {err}"))?;
+        let state = task
+            .State()
+            .map_err(|err| format!("Failed to read MSIX StartupTask state: {err}"))?;
+        Ok(matches!(
+            state,
+            StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy
+        ))
+    }
+
+    pub fn set_msix_autostart_enabled(enabled: bool) -> Result<bool, String> {
+        use windows::ApplicationModel::{StartupTask, StartupTaskState};
+        use windows::core::HSTRING;
+        let task = StartupTask::GetAsync(&HSTRING::from(MSIX_STARTUP_TASK_ID))
+            .map_err(|err| format!("Failed to query MSIX StartupTask: {err}"))?
+            .join()
+            .map_err(|err| format!("Failed to resolve MSIX StartupTask: {err}"))?;
+        if enabled {
+            let state = task
+                .RequestEnableAsync()
+                .map_err(|err| format!("Failed to request MSIX StartupTask enable: {err}"))?
+                .join()
+                .map_err(|err| format!("Failed to enable MSIX StartupTask: {err}"))?;
+            Ok(matches!(
+                state,
+                StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy
+            ))
+        } else {
+            task.Disable()
+                .map_err(|err| format!("Failed to disable MSIX StartupTask: {err}"))?;
+            Ok(false)
+        }
     }
 
     fn wide_null(value: &str) -> Vec<u16> {
@@ -1626,6 +1696,26 @@ fn dispatch_deep_link_url(app: &AppHandle, raw_url: &str) {
     });
 }
 
+#[cfg(target_os = "windows")]
+fn is_packaged_windows_app() -> bool {
+    win_platform::is_packaged_windows_app()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_packaged_windows_app() -> bool {
+    false
+}
+
+#[cfg(target_os = "windows")]
+fn was_launched_by_startup_task() -> bool {
+    win_platform::was_launched_by_startup_task()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn was_launched_by_startup_task() -> bool {
+    false
+}
+
 #[tauri::command]
 fn app_info(app: AppHandle) -> AppInfo {
     let package = app.package_info();
@@ -1636,6 +1726,7 @@ fn app_info(app: AppHandle) -> AppInfo {
         display_server: detect_display_server().to_string(),
         screen_capture_permission: has_screen_capture_permission(),
         system_locale: sys_locale::get_locale().unwrap_or_else(|| "en".to_string()),
+        managed_by_store: is_packaged_windows_app(),
     }
 }
 
@@ -1690,6 +1781,10 @@ fn update_settings(
 
 #[tauri::command]
 fn get_autostart_enabled(app: AppHandle) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    if win_platform::is_packaged_windows_app() {
+        return win_platform::get_msix_autostart_enabled();
+    }
     app.autolaunch()
         .is_enabled()
         .map_err(|err| format!("Failed to read autostart state: {err}"))
@@ -1697,6 +1792,10 @@ fn get_autostart_enabled(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 fn set_autostart_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    if win_platform::is_packaged_windows_app() {
+        return win_platform::set_msix_autostart_enabled(enabled);
+    }
     let manager = app.autolaunch();
     if enabled {
         manager
@@ -2834,7 +2933,7 @@ fn autostart_entry_needs_background_arg(content: &str) -> bool {
 }
 
 fn migrate_legacy_autostart_entry(app: &AppHandle) {
-    if app.package_info().name == LEGACY_AUTOSTART_APP_NAME {
+    if is_packaged_windows_app() || app.package_info().name == LEGACY_AUTOSTART_APP_NAME {
         return;
     }
 
@@ -2916,7 +3015,7 @@ fn migrate_legacy_autostart_entry(app: &AppHandle) {
 }
 
 fn sync_autostart_background_arg(app: &AppHandle) {
-    if !app.autolaunch().is_enabled().unwrap_or(false) {
+    if is_packaged_windows_app() || !app.autolaunch().is_enabled().unwrap_or(false) {
         return;
     }
 
@@ -3067,9 +3166,11 @@ pub fn run() {
             });
             let startup_urls = app.deep_link().get_current().ok().flatten().unwrap_or_default();
             let startup_args: Vec<String> = std::env::args().collect();
-            if should_show_main_window_on_start(&startup_args, !startup_urls.is_empty()) {
+            let launched_in_background =
+                has_background_launch_arg(&startup_args) || was_launched_by_startup_task();
+            if !launched_in_background && should_show_main_window_on_start(&startup_args, !startup_urls.is_empty()) {
                 focus_main_window(app.handle());
-            } else if has_background_launch_arg(&startup_args) {
+            } else if launched_in_background {
                 #[cfg(target_os = "macos")]
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
