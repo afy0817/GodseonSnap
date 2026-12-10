@@ -71,12 +71,7 @@ export function releaseOf(json: unknown): Release | null {
 }
 
 export function downloadUrlForOs(release: Release, os: string | undefined): string {
-  const suffixes =
-    os === "macos"
-      ? ["-macos-arm64.dmg", "-macos-universal.dmg"]
-      : os === "windows"
-        ? ["-windows-setup.exe"]
-        : [];
+  const suffixes = os === "macos" ? ["-macos-arm64.dmg", "-macos-universal.dmg"] : [];
   for (const suffix of suffixes) {
     const matched = release.assets.find((asset) => asset.name.endsWith(suffix));
     if (matched) return matched.url;

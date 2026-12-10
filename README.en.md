@@ -33,7 +33,7 @@ Trigger capture and recording actions from Raycast, Alfred, Shortcuts, or script
 Download from [Releases](../../releases).
 
 - **macOS (Apple Silicon)**: `GodseonSnap-<version>-macos-arm64.dmg` (signed with a persistent self-signed certificate, not notarized). Grant Screen Recording permission under System Settings → Privacy & Security.
-- **Windows 10 / 11 (x64)**: Distributed via **Microsoft Store (MSIX)** (certified and signed by Microsoft, Store-managed updates, `godseonsnap://` protocol, `StartupTask` launch at login).
+- **Windows 10 / 11 (x64)**: Distributed via **[Microsoft Store](https://apps.microsoft.com/detail/9MT461H9HCDL) (MSIX)** (certified and signed by Microsoft, Store-managed updates, `godseonsnap://` protocol, `StartupTask` launch at login).
 - **Linux (Ubuntu 24.04)**: `.deb` and `.AppImage`. Full features on X11; Wayland uses `xdg-desktop-portal` fallback (Wayland's security model restricts app-level global shortcuts, arbitrary window coordinates, and always-on-top pinning).
 - **FFmpeg (only needed for screen recording)**: Godseon Snap does not bundle FFmpeg. Still capture, editing, OCR, and QR decoding work without FFmpeg; install FFmpeg via Homebrew (`brew install ffmpeg`), WinGet (`winget install --id Gyan.FFmpeg -e`), or APT (`sudo apt install ffmpeg`) for recording. macOS system audio recording requires a virtual loopback input device such as BlackHole 2ch.
 
@@ -50,8 +50,7 @@ pnpm run tauri dev
 
 ## Windows distribution (Microsoft Store · MSIX)
 
-- Every `v*` tag builds `GodseonSnap.exe` linked against official MIT Microsoft ONNX Runtime 1.32.0, packs it with bundled OCR models and `packaging/windows/AppxManifest.xml` into `.msix`, and stores the package as the `msix-windows` workflow artifact.
-- Once GitHub Secrets (`MSSTORE_TENANT_ID`, `MSSTORE_CLIENT_ID`, `MSSTORE_CLIENT_SECRET`) and Variable (`MSSTORE_PRODUCT_ID`) are configured after Partner Center setup, stable tags automatically submit via `msstore-cli`.
+- Every stable `v*` tag builds `GodseonSnap.exe` linked against official MIT Microsoft ONNX Runtime 1.32.0, packs it with bundled OCR models and `packaging/windows/AppxManifest.xml` into `.msix`, archives the `msix-windows` workflow artifact, and automatically submits the package to the [Microsoft Store](https://apps.microsoft.com/detail/9MT461H9HCDL) (Product ID `9MT461H9HCDL`) via `msstore-cli`.
 - When running as a packaged MSIX app (`GetCurrentPackageFullName`), the in-app GitHub update check is hidden and launch-at-login uses Windows `StartupTask`. See [Privacy policy](PRIVACY.md).
 
 ## License

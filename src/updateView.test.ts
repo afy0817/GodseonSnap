@@ -39,18 +39,13 @@ test("releaseOf filters drafts and picks OS download URLs", () => {
         browser_download_url:
           "https://github.com/afy0817/GodseonSnap/releases/download/v0.2.0/GodseonSnap-0.2.0-macos-arm64.dmg",
       },
-      {
-        name: "GodseonSnap-0.2.0-windows-setup.exe",
-        browser_download_url:
-          "https://github.com/afy0817/GodseonSnap/releases/download/v0.2.0/GodseonSnap-0.2.0-windows-setup.exe",
-      },
     ],
   });
   assert.ok(parsed);
   assert.equal(parsed.version, "0.2.0");
   assert.equal(parsed.date, "2026-12-01");
   assert.ok(downloadUrlForOs(parsed, "macos").endsWith("-macos-arm64.dmg"));
-  assert.ok(downloadUrlForOs(parsed, "windows").endsWith("-windows-setup.exe"));
+  assert.equal(downloadUrlForOs(parsed, "windows"), parsed.page);
   assert.equal(downloadUrlForOs(parsed, "linux"), parsed.page);
 
   const check = { state: "done" as const, release: parsed, at: Date.now() };

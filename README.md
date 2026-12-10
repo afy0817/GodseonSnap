@@ -37,7 +37,7 @@ Raycast · Alfred · macOS 단축어 · 셸 스크립트에서 `godseonsnap://` 
 | OS | 파일 | 안내 |
 |---|---|---|
 | macOS (Apple Silicon) | `GodseonSnap-<버전>-macos-arm64.dmg` | 고정 자체 서명(공증 전). 처음 열 때 막히면 시스템 설정 → 개인정보 보호 및 보안 → **그래도 열기**, 또는 `xattr -dr com.apple.quarantine "/Applications/Godseon Snap.app"`. 화면 기록 권한 허용 필요 |
-| Windows 10 / 11 (x64) | **Microsoft Store** (MSIX) | Microsoft Store에서 설치합니다 (Microsoft 인증 · 서명, 자동 업데이트, `godseonsnap://` 스킴, `StartupTask` 자동 실행 지원) |
+| Windows 10 / 11 (x64) | **[Microsoft Store](https://apps.microsoft.com/detail/9MT461H9HCDL)** (MSIX) | Microsoft Store에서 설치합니다 (Microsoft 인증 · 서명, 자동 업데이트, `godseonsnap://` 스킴, `StartupTask` 자동 실행 지원) |
 | Ubuntu 24.04 (x64) | `GodseonSnap-<버전>-linux-amd64.deb` · `.AppImage` | X11 풀 기능, Wayland는 `xdg-desktop-portal` 폴백(앱 전역 단축키 · 임의 창 좌표 · 항상 위 핀은 Wayland 보안 모델상 제한됨) |
 
 ### 2. 화면 녹화용 FFmpeg 설치 (선택)
@@ -62,8 +62,7 @@ pnpm run tauri dev                 # 개발 모드 실행
 
 ## Windows 배포 (Microsoft Store · MSIX)
 
-- `v*` 태그마다 공식 MIT Microsoft ONNX Runtime 1.32.0 DLL · 오프라인 OCR 모델 · `packaging/windows/AppxManifest.xml`로 `.msix`를 만들어 워크플로 아티팩트(`msix-windows`)에 보관합니다.
-- Partner Center 등록 및 Microsoft Entra ID 연결 후 GitHub Secrets(`MSSTORE_TENANT_ID` · `MSSTORE_CLIENT_ID` · `MSSTORE_CLIENT_SECRET`)와 Variable(`MSSTORE_PRODUCT_ID`)을 설정하면 정식 태그 push마다 `msstore-cli`로 자동 제출됩니다.
+- `v*` 정식 태그마다 공식 MIT Microsoft ONNX Runtime 1.32.0 DLL · 오프라인 OCR 모델 · `packaging/windows/AppxManifest.xml`로 `.msix`를 만들어 워크플로 아티팩트(`msix-windows`)에 보관하고, `msstore-cli`로 [Microsoft Store](https://apps.microsoft.com/detail/9MT461H9HCDL)(Product ID `9MT461H9HCDL`)에 자동 제출합니다.
 - MSIX 실행 시 `GetCurrentPackageFullName`으로 자동 감지해 앱 내 GitHub 업데이트 확인을 숨기고, 로그인 자동 실행은 Windows `StartupTask`로 동작합니다. 개인정보 안내는 [개인정보처리방침](PRIVACY.md)을 참고하세요.
 
 ## 라이선스

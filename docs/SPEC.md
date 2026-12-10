@@ -1,7 +1,7 @@
 # GodseonSnap 기능 명세 및 핸드오프 문서
 
-> 문서 상태: 1차(MVP) Phase 1~5 구현 및 배포 전 정리 완료 (정본)
-> 작성일: 2026-12-01 (최종 갱신: 2026-12-02)
+> 문서 상태: 1차(MVP) Phase 1~5 구현 및 Microsoft Store 정식 배포 완료 (정본)
+> 작성일: 2026-12-01 (최종 갱신: 2026-12-10)
 > 작업 위치: `/Users/pedro/Documents/workspace/afy0817/GodseonSnap`
 
 ---
@@ -104,21 +104,21 @@
 - **파일 저장**: PNG · JPEG · WebP, 기본 저장 폴더 지정, 파일명 템플릿(날짜 · 시간 · 앱 이름 · 순번)
 - **드래그 앤 드롭 전달**: 편집기에서 메신저 · 브라우저 · 문서 에디터로 이미지 바로 끌어다 놓기
 - **글로벌 단축키**: 영역 캡처, 창 캡처, 전체 캡처, 지연 캡처, 직전 영역 재캡처, 영역 녹화(/일시정지), 전체 녹화(/일시정지), 창 녹화(/일시정지), 녹화 정지 단축키 커스터마이징
-- **URL 스킴 (`godseonsnap://`)**: Raycast · Alfred · 단축어 · 스크립트에서 `capture/*`, `record/*`, `clipboard`, `open`, `settings` 액션 호출 (`tauri-plugin-deep-link` + 단일 인스턴스 전달 + Windows Inno Setup 레지스트리 등록)
+- **URL 스킴 (`godseonsnap://`)**: Raycast · Alfred · 단축어 · 스크립트에서 `capture/*`, `record/*`, `clipboard`, `open`, `settings` 액션 호출 (`tauri-plugin-deep-link` + 단일 인스턴스 전달 + Windows MSIX `AppxManifest.xml` 프로토콜 등록)
 - **macOS 화면 기록 권한 자동 요청**: 앱 시작 시 미허용 상태면 `CGRequestScreenCaptureAccess` 자동 호출, 상단 경고 배너의 `권한 요청` 버튼으로 재요청 및 시스템 설정(`Privacy_ScreenCapture`) 바로 열기, 창 포커스 시 권한 자동 재확인
 - **트레이 / 메뉴바 상주**: 백그라운드 상주(창 닫기 및 macOS `Cmd+Q` 시 트레이/메뉴바 숨김 고정, 완전 종료는 트레이 `종료` · `Cmd+Option+Q`), 로그인 시 백그라운드 자동 실행(`--background`, 직접 실행 시 메인 창 표시), 상단 알림(설정 저장 · 새 버전 · 에러 · macOS 권한 · Wayland)은 화면 크기를 밀지 않는 앱 위 플로팅 토스트로 표시
 
 ### 2-6. `Godseon*` 형제 앱 공통 규격
 
 - **다국어 UI**: 한국어 / English 전환
-- **업데이트 확인 1단계** (기준 구현: `GodseonClip` v1.2.1):
-  - GitHub `releases/latest` 단일 요청 (앱 버전 · 화면 언어 미전송)
-  - 설정에서 끄기, 특정 버전 건너뛰기, 다운로드는 브라우저로 열기
-- **문서 · 서명 · 배포** (기준 관례: `GodseonSync`):
-  - `PRIVACY.md` (한국어 · 영어), `README.md` (Code signing policy 절 포함)
-  - Windows: SignPath Foundation 서명 + Inno Setup 사용자 폴더 설치 (버전 태그 push 시 GitHub Actions)
-  - macOS: ad-hoc 서명 (개발자 인증서 없음)
-  - Linux: Ubuntu 패키지 (AppImage 또는 `.deb`, 형제 앱 `GodseonClip` 릴리즈 워크플로우 참고)
+- **업데이트 확인 1단계** (기준 구현: `GodseonClip`):
+  - macOS · Linux: GitHub `releases/latest` 단일 요청 (앱 버전 · 화면 언어 미전송), 설정에서 끄기, 특정 버전 건너뛰기, 다운로드는 브라우저로 열기
+  - Windows Microsoft Store(MSIX) 실행 시: `GetCurrentPackageFullName`으로 감지해 앱 내 GitHub 업데이트 확인 · 알림 · 설정 UI를 전부 숨김 (Microsoft Store가 업데이트 관리)
+- **문서 · 서명 · 배포**:
+  - `PRIVACY.md` (한국어 · 영어), `README.md` · `README.en.md`
+  - Windows: [Microsoft Store](https://apps.microsoft.com/detail/9MT461H9HCDL) MSIX 단독 배포 (`Product ID=9MT461H9HCDL`, 공식 MIT Microsoft ONNX Runtime 1.32.0 동봉, 정식 태그 push 시 GitHub Actions에서 `msstore-cli`로 자동 제출)
+  - macOS: Apple Silicon 전용, 10년 유효 고정 자체 서명(미공증, GitHub Secrets 미설정 시 ad-hoc 폴백)
+  - Linux: Ubuntu 24.04 x64 `.deb` · `.AppImage`
 - **저장소 설정**:
   - 커밋 attribution 끄기: `.claude/settings.json` (`{"attribution": {"commit": "", "pr": "", "sessionUrl": false}}`), `.gitignore`에 `.claude/*` + `!.claude/settings.json`
   - GitHub 개인 계정: `afy0817` (`~/Documents/workspace/afy0817/` 하위는 `~/.gitconfig-afy0817` 자동 적용, `gh` CLI 호출 시 `GH_TOKEN=$(gh auth token --hostname github.com --user afy0817)` 사용)
@@ -154,7 +154,7 @@
 | 플랫폼 | 캡처 / 녹화 백엔드 | 오디오 캡처 | 주요 주의사항 |
 |---|---|---|---|
 | macOS | `xcap` (`ScreenCaptureKit` / CoreGraphics) | 가상 루프백 입력 장치(BlackHole 2ch 등) + CoreAudio 마이크 (`cpal`) | 화면 기록 권한(Screen Recording) · 마이크 권한 안내 UI 필요. `GodseonClip`처럼 `panic = "abort"` 금지(WebKit Objective-C 예외 언와인드 이슈). `ort-sys` prebuilt 제약으로 Apple Silicon(`aarch64-apple-darwin`) 전용 배포 |
-| Windows | `xcap` (`wgc` — `Windows.Graphics.Capture`, Windows 10 1903+) | WASAPI Loopback(`cpal` `default_output_device` + `default_output_config` → `build_input_stream`) + WASAPI 마이크 | DPI 스케일링(Per-Monitor V2) 좌표 보정. SignPath Foundation 서명 + Inno Setup 사용자 폴더 설치 |
+| Windows | `xcap` (`wgc` — `Windows.Graphics.Capture`, Windows 10 1903+) | WASAPI Loopback(`cpal` `default_output_device` + `default_output_config` → `build_input_stream`) + WASAPI 마이크 | DPI 스케일링(Per-Monitor V2) 좌표 보정. Microsoft Store(MSIX) 단독 배포(공식 MIT ONNX Runtime 1.32.0 동봉, `StartupTask` 자동 실행, `godseonsnap://` 프로토콜) |
 | Linux (Ubuntu) | `xcap` (X11: XCB / Wayland: `ashpd` `xdg-desktop-portal` + PipeWire) | PipeWire / PulseAudio 모니터 소스(시스템) + 입력 소스(마이크) | **Wayland 제약 명시 필요**: Wayland에서는 보안 모델상 앱이 직접 화면 전체를 정지시키거나 임의 글로벌 단축키 등록, 임의 창 좌표 조회, 항상 위(Pin) 창 배치를 할 수 없음. X11은 풀 기능, Wayland는 `xdg-desktop-portal` 기반 폴백 |
 
 ### 4-2. 녹화 인코딩 (MP4 · GIF · WebM)
@@ -191,4 +191,4 @@
    - **Phase 2 (편집기 · 저장 · 핀)**: 리본 툴바 + 고정 속성줄 편집기, 도형 · 선 · 텍스트 · 카운터 · 모자이크 · 블러 · 자르기 · 리사이즈 · 회전 · 캔버스 확장, 클립보드 복사 · 파일 저장 · 드래그 앤 드롭 · 핀 고정 · 컬러 피커
    - **Phase 3 (OCR · QR)**: 로컬 ONNX OCR(한국어 · 영어) 및 다중 QR 코드 디코더 연동 (편집기 우측 전용 패널 · 캡처 직후 자동 QR 감지 · 위치 마커)
    - **Phase 4 (화면 녹화)**: 영역 · 전체 · 특정 창 녹화, 시스템 오디오 · 마이크 캡처, MP4(H.264 · H.265/HEVC) · GIF · WebM 인코딩, 녹화 영역 테두리 및 트레이 아이콘 깜빡임 · 클릭 중단
-   - **Phase 5 (마무리 · 배포)**: 전체 UI 한국어/English i18n, 업데이트 확인 1단계, `PRIVACY.md` · `README.md`, 3 OS 빌드(macOS Apple Silicon · Windows x64 · Linux x64) 및 SignPath 릴리즈 워크플로우
+   - **Phase 5 (마무리 · 배포)**: 전체 UI 한국어/English i18n, 업데이트 확인 1단계(MSIX 숨김 분기 포함), `PRIVACY.md` · `README.md`, 3 OS 빌드(macOS Apple Silicon 고정 자체 서명 · Windows x64 Microsoft Store MSIX 자동 제출 · Linux Ubuntu 24.04 x64) 릴리즈 워크플로우
