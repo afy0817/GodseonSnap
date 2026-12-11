@@ -3,15 +3,15 @@
 
 ### 변경 사항 · What's New
 
-- **캡처·녹화 영역 선택 시작 시 하단 오버레이 툴바 자동 숨김**
-  - 영역 캡처(`region`) 및 영역 녹화(`record_region`) 오버레이에서 마우스를 눌러 드래그를 시작하는 즉시 하단 중앙 툴바를 닫아 화면 하단 영역 선택을 가리지 않도록 개선
-  - 2px 미만 단순 클릭, `pointercancel`, `Backspace`/`Delete`로 선택을 취소하면 하단 툴바가 다시 표시되며, 창 캡처·창 녹화 모드에서는 기존처럼 유지
+- **상단 헤더 `앱 정보` 버튼 및 앱 정보 모달 추가**
+  - 상단 헤더 `설정` 버튼 옆에 `앱 정보` 버튼을 추가해 현재 버전 · `MIT License` 배지 · 개발자(`GodSeon`, `@afy0817`) · 카피라이트 · 로컬 처리 개인정보 보호 안내 · 기술 스택(`Tauri 2` · `React 19` · `Rust` · `ONNX Runtime` · `FFmpeg`)을 한눈에 확인할 수 있도록 구성
+  - 모달 하단에 `GitHub 저장소` · `릴리즈 노트` · `버그 제보 · 제안` · `개인정보 처리방침` 바로가기 버튼 추가 (한국어 · 영어 UI 지원)
 
-- **Hide bottom overlay toolbar when starting region selection**
-  - Automatically hides the bottom-center overlay toolbar as soon as dragging begins in region capture (`region`) and region recording (`record_region`) modes so bottom screen areas are never obstructed
-  - Restores the toolbar if selection is canceled via sub-2px click, `pointercancel`, or `Backspace`/`Delete`, while keeping window capture/recording behavior unchanged
+- **Add `About` button and App Info modal in header**
+  - Added an `About` button next to `Settings` in the top header opening a centered modal with app version, `MIT License` badge, developer (`GodSeon`, `@afy0817`), copyright, local-only privacy summary, and core tech stack (`Tauri 2`, `React 19`, `Rust`, `ONNX Runtime`, `FFmpeg`)
+  - Added quick links to `GitHub Repository`, `Release Notes`, `Report Issue`, and `Privacy Policy` in both Korean and English
 
-**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v1.0.0...v__VERSION__
+**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v1.0.1...v__VERSION__
 
 ### 설치 파일 · Downloads
 

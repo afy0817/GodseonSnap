@@ -17,6 +17,7 @@ export interface UiMessages {
     lastRegion: string;
     clipboard: string;
     settings: string;
+    about: string;
     home: string;
     homeTitle: string;
     homeAria: string;
@@ -308,6 +309,25 @@ export interface UiMessages {
     recordWindow: string;
     recordStop: string;
   };
+  about: {
+    title: string;
+    close: string;
+    subtitle: string;
+    developer: string;
+    developerName: string;
+    copyright: string;
+    copyrightText: string;
+    license: string;
+    licenseName: string;
+    privacy: string;
+    privacyText: string;
+    ocrStack: string;
+    ffmpegStack: string;
+    repo: string;
+    releases: string;
+    issues: string;
+    privacyLink: string;
+  };
 }
 
 export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
@@ -320,6 +340,7 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       lastRegion: "직전 영역",
       clipboard: "클립보드",
       settings: "설정",
+      about: "앱 정보",
       home: "홈",
       homeTitle: "홈 화면으로 돌아가기",
       homeAria: "홈 화면",
@@ -620,6 +641,27 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       recordWindow: "특정 창 녹화 / 일시정지",
       recordStop: "녹화 정지",
     },
+    about: {
+      title: "Godseon Snap",
+      close: "닫기",
+      subtitle:
+        "macOS · Windows · Linux용 화면 캡처 · 주석 편집 · 오프라인 OCR · 다중 QR 스캔 · 화면 녹화 도구",
+      developer: "개발자",
+      developerName: "GodSeon",
+      copyright: "카피라이트",
+      copyrightText: "Copyright © 2026 afy0817. All rights reserved.",
+      license: "라이선스",
+      licenseName: "MIT License",
+      privacy: "개인정보 보호",
+      privacyText:
+        "모든 화면 캡처 · 주석 편집 · OCR · QR 스캔 · 화면 녹화는 기기 내부에서 로컬로 처리되며 외부 서버로 이미지나 영상을 전송하지 않습니다.",
+      ocrStack: "ONNX Runtime (오프라인 OCR)",
+      ffmpegStack: "FFmpeg (외부 설치 연동)",
+      repo: "GitHub 저장소",
+      releases: "릴리즈 노트",
+      issues: "버그 제보 · 제안",
+      privacyLink: "개인정보 처리방침",
+    },
   },
   en: {
     header: {
@@ -630,6 +672,7 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       lastRegion: "Last Region",
       clipboard: "Clipboard",
       settings: "Settings",
+      about: "About",
       home: "Home",
       homeTitle: "Back to Home",
       homeAria: "Home",
@@ -928,6 +971,27 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       recordFullscreen: "Record Fullscreen / Pause",
       recordWindow: "Record Window / Pause",
       recordStop: "Stop Recording",
+    },
+    about: {
+      title: "Godseon Snap",
+      close: "Close",
+      subtitle:
+        "Local screenshot, annotation, offline OCR, multi-QR scanner and screen recording tool for macOS, Windows and Linux",
+      developer: "Developer",
+      developerName: "GodSeon",
+      copyright: "Copyright",
+      copyrightText: "Copyright © 2026 afy0817. All rights reserved.",
+      license: "License",
+      licenseName: "MIT License",
+      privacy: "Privacy",
+      privacyText:
+        "All screenshots, annotations, OCR, QR scans and recordings run locally on your device. No images or videos are sent to any server.",
+      ocrStack: "ONNX Runtime (offline OCR)",
+      ffmpegStack: "FFmpeg (external install)",
+      repo: "GitHub Repository",
+      releases: "Release Notes",
+      issues: "Report Issue",
+      privacyLink: "Privacy Policy",
     },
   },
 };

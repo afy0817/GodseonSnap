@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import AboutModal from "./components/AboutModal";
 import CaptureOverlay from "./components/CaptureOverlay";
 import CountdownHud from "./components/CountdownHud";
 import EditorCanvas from "./components/EditorCanvas";
@@ -12,6 +13,7 @@ import {
   ClipboardIcon,
   CloseIcon,
   HomeIcon,
+  InfoIcon,
   MonitorIcon,
   RecordDotIcon,
   RegionIcon,
@@ -136,6 +138,7 @@ function MainShell() {
   const [captureMeta, setCaptureMeta] = useState<CaptureMetadata | null>(null);
   const [captureBuffer, setCaptureBuffer] = useState<ArrayBuffer | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [delaySeconds, setDelaySeconds] = useState<number>(3);
   const [delayTarget, setDelayTarget] = useState<DelayedTarget>("region");
@@ -478,6 +481,14 @@ function MainShell() {
             <span>{t.header.settings}</span>
             {pendingUpdate && <span className="update-dot" />}
           </button>
+          <button
+            type="button"
+            className={aboutOpen ? "chip-btn active" : "chip-btn"}
+            onClick={() => setAboutOpen((open) => !open)}
+          >
+            <InfoIcon size={13} />
+            <span>{t.header.about}</span>
+          </button>
         </div>
       </header>
 
@@ -709,6 +720,15 @@ function MainShell() {
           />
         )}
       </div>
+
+      {aboutOpen && (
+        <AboutModal
+          t={t}
+          version={info?.version ?? ""}
+          onClose={() => setAboutOpen(false)}
+          onError={handleEditorError}
+        />
+      )}
 
       <div className="app-toast-stack" role="region" aria-live="polite">
         {info && info.os === "macos" && !info.screenCapturePermission && !permissionNoticeDismissed && (
