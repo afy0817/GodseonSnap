@@ -3,17 +3,15 @@
 
 ### 변경 사항 · What's New
 
-- **Godseon Snap 1.0.0 정식 출시 및 Microsoft Store 정식 게시 반영**
-  - Windows 배포를 [Microsoft Store](https://apps.microsoft.com/detail/9MT461H9HCDL) (MSIX, Product ID `9MT461H9HCDL`) 정식 게시 기준으로 통합하고, 정식 태그마다 `msstore-cli`로 Microsoft Store에 자동 제출되도록 연동
-  - Windows 공식 MIT Microsoft ONNX Runtime 1.32.0 동봉, MSIX `StartupTask` 로그인 자동 실행, `godseonsnap://` 프로토콜 등록, 스토어 관리 업데이트 자동 감지(`GetCurrentPackageFullName` 기반 앱 내 GitHub 업데이트 UI 숨김) 적용
-  - `README.md` · `README.en.md` · `docs/SPEC.md` · 릴리즈 노트에 Microsoft Store 링크를 반영하고 구 Inno Setup · SignPath 문구 및 `-windows-setup.exe` 다운로드 분기를 정리, Windows CI `ORT_ROOT_POSIX` 환경변수 전달 수정 포함
+- **캡처·녹화 영역 선택 시작 시 하단 오버레이 툴바 자동 숨김**
+  - 영역 캡처(`region`) 및 영역 녹화(`record_region`) 오버레이에서 마우스를 눌러 드래그를 시작하는 즉시 하단 중앙 툴바를 닫아 화면 하단 영역 선택을 가리지 않도록 개선
+  - 2px 미만 단순 클릭, `pointercancel`, `Backspace`/`Delete`로 선택을 취소하면 하단 툴바가 다시 표시되며, 창 캡처·창 녹화 모드에서는 기존처럼 유지
 
-- **Godseon Snap 1.0.0 stable release & Microsoft Store listing**
-  - Finalized Windows distribution on the [Microsoft Store](https://apps.microsoft.com/detail/9MT461H9HCDL) (MSIX, Product ID `9MT461H9HCDL`) with automated `msstore-cli` submissions on every stable tag
-  - Ships official MIT Microsoft ONNX Runtime 1.32.0, Windows MSIX `StartupTask` launch-at-login, `godseonsnap://` protocol registration, and packaged-app detection (`GetCurrentPackageFullName`) to hide in-app GitHub update checks when managed by the Store
-  - Updated `README.md`, `README.en.md`, `docs/SPEC.md`, and release notes with the live Microsoft Store link, removed deprecated Inno Setup / SignPath references and `-windows-setup.exe` update lookup, and included the Windows CI `ORT_ROOT_POSIX` fix
+- **Hide bottom overlay toolbar when starting region selection**
+  - Automatically hides the bottom-center overlay toolbar as soon as dragging begins in region capture (`region`) and region recording (`record_region`) modes so bottom screen areas are never obstructed
+  - Restores the toolbar if selection is canceled via sub-2px click, `pointercancel`, or `Backspace`/`Delete`, while keeping window capture/recording behavior unchanged
 
-**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v0.1.9...v__VERSION__
+**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v1.0.0...v__VERSION__
 
 ### 설치 파일 · Downloads
 

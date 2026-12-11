@@ -1,4 +1,4 @@
-import type { WindowOverlayRect } from "./types.ts";
+import type { OverlayMode, WindowOverlayRect } from "./types.ts";
 
 export interface PixelRect {
   x: number;
@@ -134,6 +134,14 @@ export function hitTestWindow(
 
 export function clampLoupeZoom(zoom: number): number {
   return clamp(Math.round(zoom), 4, 16);
+}
+
+export function shouldShowOverlayToolbar(
+  mode: OverlayMode,
+  selection: PixelRect | null,
+): boolean {
+  const isRectMode = mode === "region" || mode === "record_region";
+  return !(isRectMode && selection !== null);
 }
 
 export function rgbToHex(r: number, g: number, b: number): string {

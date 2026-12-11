@@ -9,6 +9,7 @@ import {
   nudgeRect,
   resizeRectByDelta,
   rgbToHex,
+  shouldShowOverlayToolbar,
   type PixelRect,
 } from "../overlayMath";
 import type { OverlayBootstrap, OverlayMode, WindowOverlayRect } from "../types";
@@ -469,8 +470,20 @@ export default function CaptureOverlay({ monitorId }: CaptureOverlayProps) {
     void commitRegion(finalRect);
   };
 
+  const handlePointerCancel = () => {
+    if (moveRafRef.current !== null) {
+      cancelAnimationFrame(moveRafRef.current);
+      moveRafRef.current = null;
+    }
+    pendingMoveRef.current = null;
+    if (dragRef.current?.kind !== "create") return;
+    dragRef.current = null;
+    setSelection(null);
+  };
+
   const rectMode = isRectSelectionMode(mode);
   const windowMode = isWindowSelectionMode(mode);
+  const showToolbar = shouldShowOverlayToolbar(mode, selection);
   const activeBox =
     rectMode && selection && selection.width > 0 && selection.height > 0
       ? toCssBox(selection)
@@ -494,6 +507,7 @@ export default function CaptureOverlay({ monitorId }: CaptureOverlayProps) {
       onPointerDown={handleSurfacePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       onWheel={(event) => {
         const step = event.deltaY < 0 ? 2 : -2;
         setLoupeZoom((z) => clampLoupeZoom(z + step));
@@ -502,53 +516,55 @@ export default function CaptureOverlay({ monitorId }: CaptureOverlayProps) {
       <canvas ref={bgCanvasRef} className="overlay-bg-canvas" />
       {!activeBox && <div className="overlay-dim" />}
 
-      <div className="overlay-toolbar" onPointerDown={(event) => event.stopPropagation()}>
-        <button type="button" className={mode === "region" ? "chip-btn active" : "chip-btn"} onClick={() => setMode("region")}>
-          <RegionIcon size={13} />
-          <span>{t.overlay.region}</span>
-        </button>
-        <button type="button" className={mode === "window" ? "chip-btn active" : "chip-btn"} onClick={() => setMode("window")}>
-          <WindowCaptureIcon size={13} />
-          <span>{t.overlay.window}</span>
-        </button>
-        <button
-          type="button"
-          className={mode === "record_region" ? "chip-btn active" : "chip-btn"}
-          onClick={() => setMode("record_region")}
-        >
-          <RecordDotIcon size={13} className="rec-accent" />
-          <span>{t.overlay.recordRegion}</span>
-        </button>
-        <button
-          type="button"
-          className={mode === "record_window" ? "chip-btn active" : "chip-btn"}
-          onClick={() => setMode("record_window")}
-        >
-          <RecordDotIcon size={13} className="rec-accent" />
-          <span>{t.overlay.recordWindow}</span>
-        </button>
-        {mode === "window" && (
-          <label className="overlay-check">
-            <input
-              type="checkbox"
-              checked={includeShadow}
-              onChange={(event) => setIncludeShadow(event.target.checked)}
-            />
-            {t.overlay.shadow}
-          </label>
-        )}
-        <span className="toolbar-divider" />
-        <span className="overlay-hint">{overlayHintText(mode, t)}</span>
-        <button
-          type="button"
-          className="icon-btn"
-          title={t.overlay.cancelTitle}
-          aria-label={t.overlay.cancel}
-          onClick={() => void invoke("cancel_overlay_capture")}
-        >
-          <CloseIcon size={13} />
-        </button>
-      </div>
+      {showToolbar && (
+        <div className="overlay-toolbar" onPointerDown={(event) => event.stopPropagation()}>
+          <button type="button" className={mode === "region" ? "chip-btn active" : "chip-btn"} onClick={() => setMode("region")}>
+            <RegionIcon size={13} />
+            <span>{t.overlay.region}</span>
+          </button>
+          <button type="button" className={mode === "window" ? "chip-btn active" : "chip-btn"} onClick={() => setMode("window")}>
+            <WindowCaptureIcon size={13} />
+            <span>{t.overlay.window}</span>
+          </button>
+          <button
+            type="button"
+            className={mode === "record_region" ? "chip-btn active" : "chip-btn"}
+            onClick={() => setMode("record_region")}
+          >
+            <RecordDotIcon size={13} className="rec-accent" />
+            <span>{t.overlay.recordRegion}</span>
+          </button>
+          <button
+            type="button"
+            className={mode === "record_window" ? "chip-btn active" : "chip-btn"}
+            onClick={() => setMode("record_window")}
+          >
+            <RecordDotIcon size={13} className="rec-accent" />
+            <span>{t.overlay.recordWindow}</span>
+          </button>
+          {mode === "window" && (
+            <label className="overlay-check">
+              <input
+                type="checkbox"
+                checked={includeShadow}
+                onChange={(event) => setIncludeShadow(event.target.checked)}
+              />
+              {t.overlay.shadow}
+            </label>
+          )}
+          <span className="toolbar-divider" />
+          <span className="overlay-hint">{overlayHintText(mode, t)}</span>
+          <button
+            type="button"
+            className="icon-btn"
+            title={t.overlay.cancelTitle}
+            aria-label={t.overlay.cancel}
+            onClick={() => void invoke("cancel_overlay_capture")}
+          >
+            <CloseIcon size={13} />
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div className="overlay-notice" onPointerDown={(event) => event.stopPropagation()}>

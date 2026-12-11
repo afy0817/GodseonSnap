@@ -9,6 +9,7 @@ import {
   resizeRectByDelta,
   resizeRectFromHandle,
   rgbToHex,
+  shouldShowOverlayToolbar,
 } from "./overlayMath.ts";
 
 test("normalizeRect supports reverse drag and square lock", () => {
@@ -51,6 +52,22 @@ test("clampLoupeZoom and rgbToHex format expected values", () => {
   assert.equal(clampLoupeZoom(10.4), 10);
   assert.equal(clampLoupeZoom(32), 16);
   assert.equal(rgbToHex(76, 141, 255), "#4C8DFF");
+});
+
+test("shouldShowOverlayToolbar hides toolbar once rect selection starts", () => {
+  assert.equal(shouldShowOverlayToolbar("region", null), true);
+  assert.equal(shouldShowOverlayToolbar("record_region", null), true);
+  assert.equal(shouldShowOverlayToolbar("region", { x: 10, y: 20, width: 0, height: 0 }), false);
+  assert.equal(
+    shouldShowOverlayToolbar("record_region", { x: 10, y: 20, width: 120, height: 80 }),
+    false,
+  );
+  assert.equal(shouldShowOverlayToolbar("window", null), true);
+  assert.equal(
+    shouldShowOverlayToolbar("window", { x: 10, y: 20, width: 120, height: 80 }),
+    true,
+  );
+  assert.equal(shouldShowOverlayToolbar("record_window", null), true);
 });
 
 test("formatAcceleratorFromKeyInput maps modifier + key combos", () => {
