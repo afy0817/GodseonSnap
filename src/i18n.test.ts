@@ -24,3 +24,23 @@ test("Korean and English message dictionaries have identical keys across all sec
     );
   }
 });
+
+test("captureDone formats clipboard and auto-save status combinations", () => {
+  assert.equal(MESSAGES.ko.banners.captureDone(800, 600, false, null), "캡처를 완료했어요 (800 × 600)");
+  assert.equal(
+    MESSAGES.ko.banners.captureDone(800, 600, true, null),
+    "캡처를 완료했어요 (800 × 600) · 클립보드에 복사됨",
+  );
+  assert.equal(
+    MESSAGES.ko.banners.captureDone(800, 600, false, "/tmp/a.png"),
+    "캡처를 완료했어요 (800 × 600) · 저장됨: /tmp/a.png",
+  );
+  assert.equal(
+    MESSAGES.ko.banners.captureDone(800, 600, true, "/tmp/a.png"),
+    "캡처를 완료했어요 (800 × 600) · 클립보드에 복사됨 · 저장됨: /tmp/a.png",
+  );
+  assert.equal(
+    MESSAGES.en.banners.captureDone(800, 600, true, "/tmp/a.png"),
+    "Captured (800 × 600) · Copied to clipboard · Saved: /tmp/a.png",
+  );
+});

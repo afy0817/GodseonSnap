@@ -200,7 +200,6 @@ function MainShell() {
     const buffer = await invoke<ArrayBuffer>("get_latest_capture_image");
     setCaptureBuffer(buffer);
     setCaptureMeta(meta);
-    setErrorMessage(null);
   }, []);
 
   useEffect(() => {
@@ -263,6 +262,7 @@ function MainShell() {
 
   useEffect(() => {
     const unlistenReady = listen<CaptureMetadata>("capture-ready", (event) => {
+      setErrorMessage(null);
       void loadLatestImage(event.payload);
       void invoke<Settings>("get_settings").then((latestSettings) => {
         setSettings(latestSettings);
@@ -273,6 +273,7 @@ function MainShell() {
                 event.payload.width,
                 event.payload.height,
                 latestSettings.copyAfterCapture,
+                event.payload.savedPath,
               ),
         );
       });

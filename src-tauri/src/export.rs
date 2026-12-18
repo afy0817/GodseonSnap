@@ -81,18 +81,23 @@ pub fn format_from_path(path: &Path, fallback: ImageFormatSetting) -> ImageForma
     }
 }
 
-pub fn save_png_bytes_to_path(
-    png_bytes: &[u8],
-    path: &Path,
-    fallback_format: ImageFormatSetting,
-    jpeg_quality: u8,
-) -> Result<(), String> {
+fn ensure_parent_dir(path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
         fs::create_dir_all(parent)
             .map_err(|err| format!("Failed to create folder {}: {err}", parent.display()))?;
     }
+    Ok(())
+}
+
+pub fn save_png_bytes_to_path(
+    png_bytes: &[u8],
+    path: &Path,
+    fallback_format: ImageFormatSetting,
+    jpeg_quality: u8,
+) -> Result<(), String> {
+    ensure_parent_dir(path)?;
     let format = format_from_path(path, fallback_format);
     if format == ImageFormatSetting::Png {
         return fs::write(path, png_bytes)
@@ -100,6 +105,18 @@ pub fn save_png_bytes_to_path(
     }
     let rgba = decode_png_bytes(png_bytes)?;
     let encoded = encode_image(&rgba, format, jpeg_quality)?;
+    fs::write(path, encoded).map_err(|err| format!("Failed to save {}: {err}", path.display()))
+}
+
+pub fn save_rgba_image_to_path(
+    image: &RgbaImage,
+    path: &Path,
+    fallback_format: ImageFormatSetting,
+    jpeg_quality: u8,
+) -> Result<(), String> {
+    ensure_parent_dir(path)?;
+    let format = format_from_path(path, fallback_format);
+    let encoded = encode_image(image, format, jpeg_quality)?;
     fs::write(path, encoded).map_err(|err| format!("Failed to save {}: {err}", path.display()))
 }
 
@@ -172,12 +189,14 @@ pub fn render_filename_template(
     seq: u64,
     date_str: &str,
     time_str: &str,
+    ms_str: &str,
 ) -> String {
     let safe_app = sanitize_filename_segment(app_name);
     let seq_str = format!("{seq:04}");
     let rendered = template
         .replace("{date}", date_str)
         .replace("{time}", time_str)
+        .replace("{ms}", ms_str)
         .replace("{app}", &safe_app)
         .replace("{seq}", &seq_str);
     sanitize_filename_segment(&rendered)
@@ -193,7 +212,8 @@ pub fn resolve_quick_save_path(
     let now = Local::now();
     let date_str = now.format("%Y%m%d").to_string();
     let time_str = now.format("%H%M%S").to_string();
-    let stem = render_filename_template(template, app_name, seq, &date_str, &time_str);
+    let ms_str = format!("{:03}", now.timestamp_subsec_millis() % 1000);
+    let stem = render_filename_template(template, app_name, seq, &date_str, &time_str, &ms_str);
     let ext = format.extension();
 
     let initial = base_dir.join(format!("{stem}.{ext}"));
@@ -274,12 +294,14 @@ pub fn prepare_drag_png_with_icon(
     }
 
     let now = Local::now();
+    let ms_str = format!("{:03}", now.timestamp_subsec_millis() % 1000);
     let stem = render_filename_template(
-        "GodseonSnap_{date}_{time}_{app}",
+        "GodseonSnap_{date}_{time}_{ms}",
         source_name,
         1,
         &now.format("%Y%m%d").to_string(),
         &now.format("%H%M%S").to_string(),
+        &ms_str,
     );
     let file_path = drag_dir.join(format!("{stem}.png"));
     fs::write(&file_path, png_bytes)
@@ -310,13 +332,24 @@ mod tests {
     #[test]
     fn template_renders_all_tokens_and_sanitizes() {
         let stem = render_filename_template(
-            "Snap_{date}_{time}_{app}_{seq}",
+            "Snap_{date}_{time}_{ms}_{app}_{seq}",
             "Chrome: /Docs*?",
             7,
             "20261201",
             "113000",
+            "042",
         );
-        assert_eq!(stem, "Snap_20261201_113000_Chrome_Docs_0007");
+        assert_eq!(stem, "Snap_20261201_113000_042_Chrome_Docs_0007");
+
+        let default_stem = render_filename_template(
+            crate::settings::DEFAULT_FILENAME_TEMPLATE,
+            "Display 1",
+            1,
+            "20261218",
+            "123524",
+            "123",
+        );
+        assert_eq!(default_stem, "GodseonSnap_20261218_123524_123");
     }
 
     #[test]
@@ -376,5 +409,29 @@ mod tests {
         assert_eq!(thumb_img.dimensions(), (128, 64));
 
         let _ = fs::remove_dir_all(&cache_dir);
+    }
+
+    #[test]
+    fn save_rgba_image_to_path_creates_dir_and_writes_requested_format() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let base_dir = std::env::temp_dir().join(format!("godseon-snap-save-rgba-{nanos}"));
+        let img = RgbaImage::from_pixel(12, 8, Rgba([20, 140, 220, 255]));
+
+        let jpg_path = base_dir.join("nested").join("shot.jpg");
+        save_rgba_image_to_path(&img, &jpg_path, ImageFormatSetting::Jpeg, 90)
+            .expect("save jpeg failed");
+        let jpg_bytes = fs::read(&jpg_path).expect("read jpeg");
+        assert!(jpg_bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
+
+        let webp_path = base_dir.join("nested").join("shot.webp");
+        save_rgba_image_to_path(&img, &webp_path, ImageFormatSetting::Webp, 90)
+            .expect("save webp failed");
+        let webp_bytes = fs::read(&webp_path).expect("read webp");
+        assert!(webp_bytes.starts_with(b"RIFF"));
+
+        let _ = fs::remove_dir_all(&base_dir);
     }
 }

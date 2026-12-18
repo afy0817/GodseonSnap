@@ -92,6 +92,7 @@ pub struct CaptureMetadata {
     pub mode: String,
     pub source_name: String,
     pub captured_at_ms: u64,
+    pub saved_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -162,6 +163,7 @@ impl CaptureState {
             mode: mode.to_string(),
             source_name: source_name.to_string(),
             captured_at_ms: now_millis(),
+            saved_path: None,
         };
         *self.latest.lock().expect("latest capture lock poisoned") = Some(CaptureArtifact {
             meta: meta.clone(),
@@ -197,6 +199,31 @@ impl CaptureState {
                     .clone()
             };
             write_image_to_clipboard(&image)
+        }
+    }
+
+    pub fn latest_png_bytes(&self) -> Result<Vec<u8>, String> {
+        let guard = self.latest.lock().expect("latest capture lock poisoned");
+        Ok(guard
+            .as_ref()
+            .ok_or_else(|| "No captured image available".to_string())?
+            .png_bytes
+            .clone())
+    }
+
+    pub fn latest_rgba_image(&self) -> Result<RgbaImage, String> {
+        let guard = self.latest.lock().expect("latest capture lock poisoned");
+        Ok(guard
+            .as_ref()
+            .ok_or_else(|| "No captured image available".to_string())?
+            .image
+            .clone())
+    }
+
+    pub fn set_latest_saved_path(&self, saved_path: String) {
+        let mut guard = self.latest.lock().expect("latest capture lock poisoned");
+        if let Some(artifact) = guard.as_mut() {
+            artifact.meta.saved_path = Some(saved_path);
         }
     }
 }

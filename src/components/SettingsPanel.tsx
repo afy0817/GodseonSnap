@@ -510,6 +510,21 @@ export default function SettingsPanel({
           <label className="check-row">
             <input
               type="checkbox"
+              checked={draft.saveAfterCapture}
+              onChange={(event) =>
+                setDraft((prev) => ({ ...prev, saveAfterCapture: event.target.checked }))
+              }
+            />
+            {s.saveAfterCapture}
+          </label>
+          {draft.saveAfterCapture && (
+            <div className="notice">
+              {s.saveAfterCaptureHint(draft.defaultSaveDir ?? s.defaultFolderHint)}
+            </div>
+          )}
+          <label className="check-row">
+            <input
+              type="checkbox"
               checked={draft.openEditorAfterCapture}
               onChange={(event) =>
                 setDraft((prev) => ({ ...prev, openEditorAfterCapture: event.target.checked }))

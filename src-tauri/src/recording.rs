@@ -173,12 +173,14 @@ pub fn resolve_recording_output_path(
     seq: u64,
 ) -> PathBuf {
     let now = Local::now();
+    let ms_str = format!("{:03}", now.timestamp_subsec_millis() % 1000);
     let stem = render_filename_template(
         template,
         source_name,
         seq,
         &now.format("%Y%m%d").to_string(),
         &now.format("%H%M%S").to_string(),
+        &ms_str,
     );
     let ext = format.extension();
     let initial = base_dir.join(format!("{stem}.{ext}"));

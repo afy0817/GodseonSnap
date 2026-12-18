@@ -86,6 +86,7 @@ pub struct SavedRegion {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub copy_after_capture: bool,
+    pub save_after_capture: bool,
     pub open_editor_after_capture: bool,
     pub include_window_shadow: bool,
     pub delay_seconds: u32,
@@ -108,17 +109,21 @@ pub struct Settings {
     pub skipped_update_version: Option<String>,
 }
 
+pub const DEFAULT_FILENAME_TEMPLATE: &str = "GodseonSnap_{date}_{time}_{ms}";
+const LEGACY_DEFAULT_FILENAME_TEMPLATE: &str = "GodseonSnap_{date}_{time}_{app}_{seq}";
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             copy_after_capture: true,
+            save_after_capture: false,
             open_editor_after_capture: true,
             include_window_shadow: true,
             delay_seconds: 3,
             shortcuts: ShortcutConfig::default(),
             last_region: None,
             default_save_dir: None,
-            filename_template: "GodseonSnap_{date}_{time}_{app}_{seq}".to_string(),
+            filename_template: DEFAULT_FILENAME_TEMPLATE.to_string(),
             default_save_format: ImageFormatSetting::Png,
             jpeg_quality: 90,
             save_sequence: 1,
@@ -150,9 +155,17 @@ pub fn load_settings(config_dir: &Path) -> Result<Settings, String> {
     let mut parsed: Settings = serde_json::from_str(&content)
         .map_err(|err| format!("Failed to parse settings file {}: {err}", path.display()))?;
     normalize_settings(&mut parsed);
+    let mut migrated = false;
+    if parsed.filename_template == LEGACY_DEFAULT_FILENAME_TEMPLATE {
+        parsed.filename_template = DEFAULT_FILENAME_TEMPLATE.to_string();
+        migrated = true;
+    }
     #[cfg(target_os = "macos")]
     if parsed.shortcuts == ShortcutConfig::with_modifier_prefix("Alt+Shift") {
         parsed.shortcuts = ShortcutConfig::default();
+        migrated = true;
+    }
+    if migrated {
         let _ = save_settings(config_dir, &parsed);
     }
     Ok(parsed)
@@ -230,6 +243,7 @@ mod tests {
 
         let custom = Settings {
             copy_after_capture: false,
+            save_after_capture: true,
             open_editor_after_capture: false,
             include_window_shadow: false,
             delay_seconds: 10,
@@ -268,12 +282,36 @@ mod tests {
     }
 
     #[test]
-    fn legacy_settings_without_post_capture_fields_default_to_true() {
+    fn legacy_settings_without_post_capture_fields_use_defaults() {
         let legacy_json = r#"{"closeBehavior":"quit","closeAfterCopy":true,"delaySeconds":5}"#;
         let parsed: Settings = serde_json::from_str(legacy_json).expect("legacy json should parse");
         assert_eq!(parsed.delay_seconds, 5);
         assert!(parsed.copy_after_capture);
+        assert!(!parsed.save_after_capture);
         assert!(parsed.open_editor_after_capture);
+        assert_eq!(parsed.filename_template, DEFAULT_FILENAME_TEMPLATE);
+    }
+
+    #[test]
+    fn load_settings_migrates_legacy_default_filename_template_only() {
+        let dir = unique_temp_dir("filename-template-migration");
+        let legacy = Settings {
+            filename_template: LEGACY_DEFAULT_FILENAME_TEMPLATE.to_string(),
+            ..Settings::default()
+        };
+        save_settings(&dir, &legacy).expect("save legacy template");
+        let migrated = load_settings(&dir).expect("load migrated settings");
+        assert_eq!(migrated.filename_template, DEFAULT_FILENAME_TEMPLATE);
+
+        let custom = Settings {
+            filename_template: "Custom_{date}_{seq}".to_string(),
+            ..Settings::default()
+        };
+        save_settings(&dir, &custom).expect("save custom template");
+        let kept = load_settings(&dir).expect("load custom settings");
+        assert_eq!(kept.filename_template, "Custom_{date}_{seq}");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

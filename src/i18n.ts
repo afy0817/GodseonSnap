@@ -45,7 +45,7 @@ export interface UiMessages {
     emptyHint: string;
     unassigned: string;
     settingsSaved: string;
-    captureDone: (w: number, h: number, copied: boolean) => string;
+    captureDone: (w: number, h: number, copied: boolean, savedPath?: string | null) => string;
     clipboardLoaded: (w: number, h: number) => string;
     recordingSaved: (path: string) => string;
   };
@@ -292,6 +292,8 @@ export interface UiMessages {
     sectionCapture: string;
     afterCaptureLabel: string;
     copyAfterCapture: string;
+    saveAfterCapture: string;
+    saveAfterCaptureHint: (dir: string) => string;
     openEditorAfterCapture: string;
     includeShadow: string;
     defaultDelay: string;
@@ -370,10 +372,12 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       emptyHint: "캡처·녹화 모드를 선택하거나 글로벌 단축키를 눌러 시작해 주세요.",
       unassigned: "미지정",
       settingsSaved: "설정을 저장했어요.",
-      captureDone: (w, h, copied) =>
-        copied
-          ? `캡처를 완료했어요 (${w} × ${h}) · 클립보드에 복사됨`
-          : `캡처를 완료했어요 (${w} × ${h})`,
+      captureDone: (w, h, copied, savedPath) => {
+        const parts = [`캡처를 완료했어요 (${w} × ${h})`];
+        if (copied) parts.push("클립보드에 복사됨");
+        if (savedPath) parts.push(`저장됨: ${savedPath}`);
+        return parts.join(" · ");
+      },
       clipboardLoaded: (w, h) => `클립보드 이미지를 열었어요 (${w} × ${h})`,
       recordingSaved: (path) => `녹화 저장을 완료했어요: ${path}`,
     },
@@ -618,12 +622,14 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       sectionSave: "파일 저장",
       defaultFolderHint: "기본 폴더 (Pictures/GodseonSnap)",
       chooseFolder: "폴더 선택",
-      filenameTemplate: "파일명 템플릿 ({date} {time} {app} {seq})",
+      filenameTemplate: "파일명 템플릿 ({date} {time} {ms} {app} {seq})",
       stillFormat: "스틸 기본 포맷",
       jpegQuality: (q) => `JPEG 품질 (${q})`,
       sectionCapture: "캡처 기본값",
       afterCaptureLabel: "캡처 후 동작",
       copyAfterCapture: "클립보드에 복사",
+      saveAfterCapture: "파일로 저장",
+      saveAfterCaptureHint: (dir) => `파일 저장 경로(${dir})와 포맷으로 자동 저장해요.`,
       openEditorAfterCapture: "편집창 띄우기",
       includeShadow: "특정 창 캡처 시 창 그림자 포함",
       defaultDelay: "기본 지연 시간",
@@ -702,8 +708,12 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       emptyHint: "Pick a capture or recording mode, or press a global shortcut to begin.",
       unassigned: "Not set",
       settingsSaved: "Settings saved.",
-      captureDone: (w, h, copied) =>
-        copied ? `Captured (${w} × ${h}) · Copied to clipboard` : `Captured (${w} × ${h})`,
+      captureDone: (w, h, copied, savedPath) => {
+        const parts = [`Captured (${w} × ${h})`];
+        if (copied) parts.push("Copied to clipboard");
+        if (savedPath) parts.push(`Saved: ${savedPath}`);
+        return parts.join(" · ");
+      },
       clipboardLoaded: (w, h) => `Loaded from clipboard (${w} × ${h})`,
       recordingSaved: (path) => `Recording saved: ${path}`,
     },
@@ -949,12 +959,14 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       sectionSave: "Saving Files",
       defaultFolderHint: "Default folder (Pictures/GodseonSnap)",
       chooseFolder: "Choose Folder",
-      filenameTemplate: "Filename template ({date} {time} {app} {seq})",
+      filenameTemplate: "Filename template ({date} {time} {ms} {app} {seq})",
       stillFormat: "Default image format",
       jpegQuality: (q) => `JPEG quality (${q})`,
       sectionCapture: "Capture Defaults",
       afterCaptureLabel: "After capture",
       copyAfterCapture: "Copy to clipboard",
+      saveAfterCapture: "Save to file",
+      saveAfterCaptureHint: (dir) => `Auto-saves using Saving Files (${dir}) and format.`,
       openEditorAfterCapture: "Open editor window",
       includeShadow: "Include window shadow in window capture",
       defaultDelay: "Default delay",

@@ -19,7 +19,8 @@ use capture::{
 };
 use export::{
     copy_png_bytes_to_clipboard, decode_png_bytes, prepare_drag_png_with_icon,
-    resolve_quick_save_path, save_png_bytes_to_path, write_text_to_clipboard, PreparedDragFiles,
+    resolve_quick_save_path, save_png_bytes_to_path, save_rgba_image_to_path,
+    write_text_to_clipboard, PreparedDragFiles,
 };
 use ffmpeg::{locate_ffmpeg, FfmpegStatus, RecordingFormat};
 use ocr::{OcrEngineState, OcrOutputResult};
@@ -31,8 +32,8 @@ use recording::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use settings::{
-    load_settings, normalize_delay_seconds, normalize_settings, save_settings, LanguagePreference,
-    SavedRegion, Settings,
+    load_settings, normalize_delay_seconds, normalize_settings, save_settings, ImageFormatSetting,
+    LanguagePreference, SavedRegion, Settings,
 };
 use deep_link::{has_deep_link_arg, parse_deep_link, DeepLinkAction};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartExt};
@@ -1142,7 +1143,11 @@ fn start_recording_impl(
     });
 
     let output_dir = resolve_save_base_dir(app, current.default_save_dir.as_deref())?;
-    let save_seq = settings_state.next_save_sequence()?;
+    let save_seq = if current.filename_template.contains("{seq}") {
+        settings_state.next_save_sequence()?
+    } else {
+        current.save_sequence.max(1)
+    };
     let cache_dir = app
         .path()
         .app_cache_dir()
@@ -1192,40 +1197,132 @@ fn emit_capture_error(app: &AppHandle, message: &str) {
     let _ = app.emit("capture-error", message.to_string());
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PostCaptureActions {
+    copy_to_clipboard: bool,
+    save_to_file: bool,
+    open_editor: bool,
+}
+
 fn resolve_post_capture_actions(
     apply_post_capture_actions: bool,
-    copy_after_capture: bool,
-    open_editor_after_capture: bool,
-) -> (bool, bool) {
+    settings: &Settings,
+) -> PostCaptureActions {
     if apply_post_capture_actions {
-        (copy_after_capture, open_editor_after_capture)
+        PostCaptureActions {
+            copy_to_clipboard: settings.copy_after_capture,
+            save_to_file: settings.save_after_capture,
+            open_editor: settings.open_editor_after_capture,
+        }
     } else {
-        (false, true)
+        PostCaptureActions {
+            copy_to_clipboard: false,
+            save_to_file: false,
+            open_editor: true,
+        }
     }
 }
 
-fn finish_capture(app: &AppHandle, meta: CaptureMetadata, apply_post_capture_actions: bool) {
-    let current = app.state::<AppSettingsState>().get();
-    let (should_copy, should_open_editor) = resolve_post_capture_actions(
-        apply_post_capture_actions,
-        current.copy_after_capture,
-        current.open_editor_after_capture,
+fn save_capture_to_dir(
+    capture_state: &CaptureState,
+    base_dir: &std::path::Path,
+    settings: &Settings,
+    source_name: &str,
+    seq: u64,
+) -> Result<String, String> {
+    let target = resolve_quick_save_path(
+        base_dir,
+        &settings.filename_template,
+        settings.default_save_format,
+        source_name,
+        seq,
     );
+    match settings.default_save_format {
+        ImageFormatSetting::Png => {
+            let png_bytes = capture_state.latest_png_bytes()?;
+            save_png_bytes_to_path(
+                &png_bytes,
+                &target,
+                settings.default_save_format,
+                settings.jpeg_quality,
+            )?;
+        }
+        ImageFormatSetting::Jpeg | ImageFormatSetting::Webp => {
+            let image = capture_state.latest_rgba_image()?;
+            save_rgba_image_to_path(
+                &image,
+                &target,
+                settings.default_save_format,
+                settings.jpeg_quality,
+            )?;
+        }
+    }
+    let saved_path = target.display().to_string();
+    capture_state.set_latest_saved_path(saved_path.clone());
+    Ok(saved_path)
+}
+
+fn save_latest_capture_to_default_dir(
+    app: &AppHandle,
+    source_name: &str,
+) -> Result<String, String> {
+    let settings_state = app.state::<AppSettingsState>();
+    let current = settings_state.get();
+    let base_dir = resolve_save_base_dir(app, current.default_save_dir.as_deref())?;
+    let seq = if current.filename_template.contains("{seq}") {
+        settings_state.next_save_sequence()?
+    } else {
+        current.save_sequence.max(1)
+    };
+    save_capture_to_dir(
+        app.state::<CaptureState>().inner(),
+        &base_dir,
+        &current,
+        source_name,
+        seq,
+    )
+}
+
+fn finish_capture(
+    app: &AppHandle,
+    mut meta: CaptureMetadata,
+    apply_post_capture_actions: bool,
+) -> CaptureMetadata {
+    let current = app.state::<AppSettingsState>().get();
+    let actions = resolve_post_capture_actions(apply_post_capture_actions, &current);
 
     close_all_overlay_windows(app);
 
-    if should_copy
+    let mut errors: Vec<String> = Vec::new();
+
+    if actions.copy_to_clipboard
         && let Err(err) = app.state::<CaptureState>().copy_latest_to_clipboard()
     {
-        emit_capture_error(app, &err);
+        errors.push(err);
     }
 
-    if should_open_editor {
+    if actions.save_to_file {
+        match save_latest_capture_to_default_dir(app, &meta.source_name) {
+            Ok(saved_path) => {
+                meta.saved_path = Some(saved_path);
+            }
+            Err(err) => {
+                errors.push(err);
+            }
+        }
+    }
+
+    if actions.open_editor || !errors.is_empty() {
         focus_main_window(app);
     } else {
         deactivate_macos_app_if_background(app);
     }
-    let _ = app.emit("capture-ready", meta);
+
+    let _ = app.emit("capture-ready", meta.clone());
+    if !errors.is_empty() {
+        emit_capture_error(app, &errors.join("\n"));
+    }
+    meta
 }
 
 fn begin_overlay_capture_impl(app: &AppHandle, mode: OverlayMode) -> Result<(), String> {
@@ -1387,7 +1484,7 @@ fn capture_fullscreen_impl(
     };
     let state = app.state::<CaptureState>();
     let meta = state.store_capture(image, mode_label, &source_name)?;
-    finish_capture(app, meta.clone(), true);
+    let meta = finish_capture(app, meta, true);
     Ok(meta)
 }
 
@@ -1412,7 +1509,7 @@ fn recapture_last_region_impl(app: &AppHandle) -> Result<CaptureMetadata, String
 
     let state = app.state::<CaptureState>();
     let meta = state.store_capture(image, "last_region", &source_name)?;
-    finish_capture(app, meta.clone(), true);
+    let meta = finish_capture(app, meta, true);
     Ok(meta)
 }
 
@@ -1426,7 +1523,7 @@ fn load_clipboard_image_impl(app: &AppHandle) -> Result<CaptureMetadata, String>
     })?;
     let state = app.state::<CaptureState>();
     let meta = state.store_capture(image, "clipboard", "Clipboard")?;
-    finish_capture(app, meta.clone(), false);
+    let meta = finish_capture(app, meta, false);
     Ok(meta)
 }
 
@@ -1906,7 +2003,7 @@ async fn commit_region_capture(app: AppHandle, region: SavedRegion) -> Result<Ca
         let _ = app.state::<AppSettingsState>().save_last_region(saved_region);
 
         let meta = capture_state.store_capture(cropped, "region", &monitor_name)?;
-        finish_capture(&app, meta.clone(), true);
+        let meta = finish_capture(&app, meta, true);
         Ok(meta)
     })
     .await
@@ -1938,7 +2035,7 @@ async fn commit_window_capture(
         };
 
         let meta = capture_state.store_capture(image, "window", &source_name)?;
-        finish_capture(&app, meta.clone(), true);
+        let meta = finish_capture(&app, meta, true);
         Ok(meta)
     })
     .await
@@ -2090,20 +2187,12 @@ async fn quick_save_png(app: AppHandle, payload: RawBinaryPayload) -> Result<Str
     tauri::async_runtime::spawn_blocking(move || {
         let settings_state = app.state::<AppSettingsState>();
         let current = settings_state.get();
-        let base_dir = match current
-            .default_save_dir
-            .as_deref()
-            .filter(|dir| !dir.trim().is_empty())
-        {
-            Some(dir) => PathBuf::from(dir),
-            None => app
-                .path()
-                .picture_dir()
-                .or_else(|_| app.path().desktop_dir())
-                .map_err(|err| format!("Failed to resolve default save folder: {err}"))?
-                .join("GodseonSnap"),
+        let base_dir = resolve_save_base_dir(&app, current.default_save_dir.as_deref())?;
+        let seq = if current.filename_template.contains("{seq}") {
+            settings_state.next_save_sequence()?
+        } else {
+            current.save_sequence.max(1)
         };
-        let seq = settings_state.next_save_sequence()?;
         let target = resolve_quick_save_path(
             &base_dir,
             &current.filename_template,
@@ -3259,7 +3348,8 @@ mod tests {
         autostart_entry_needs_background_arg, compute_bottom_right_physical_position,
         compute_bottom_right_position, has_background_launch_arg, initial_pin_size,
         pick_focused_monitor_id, resolve_linux_display_server, resolve_post_capture_actions,
-        should_show_main_window_on_start, MonitorSnapshotMeta,
+        save_capture_to_dir, should_show_main_window_on_start, CaptureState, ImageFormatSetting,
+        MonitorSnapshotMeta, PostCaptureActions, Settings,
     };
 
     #[test]
@@ -3395,12 +3485,101 @@ mod tests {
 
     #[test]
     fn post_capture_actions_respect_settings_and_clipboard_open() {
-        assert_eq!(resolve_post_capture_actions(true, true, true), (true, true));
-        assert_eq!(resolve_post_capture_actions(true, true, false), (true, false));
-        assert_eq!(resolve_post_capture_actions(true, false, true), (false, true));
-        assert_eq!(resolve_post_capture_actions(true, false, false), (false, false));
-        assert_eq!(resolve_post_capture_actions(false, true, false), (false, true));
-        assert_eq!(resolve_post_capture_actions(false, false, false), (false, true));
+        for copy in [false, true] {
+            for save in [false, true] {
+                for open_editor in [false, true] {
+                    let settings = Settings {
+                        copy_after_capture: copy,
+                        save_after_capture: save,
+                        open_editor_after_capture: open_editor,
+                        ..Settings::default()
+                    };
+                    assert_eq!(
+                        resolve_post_capture_actions(true, &settings),
+                        PostCaptureActions {
+                            copy_to_clipboard: copy,
+                            save_to_file: save,
+                            open_editor,
+                        }
+                    );
+                    assert_eq!(
+                        resolve_post_capture_actions(false, &settings),
+                        PostCaptureActions {
+                            copy_to_clipboard: false,
+                            save_to_file: false,
+                            open_editor: true,
+                        }
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn save_capture_to_dir_writes_selected_format_and_updates_latest_meta() {
+        use image::{Rgba, RgbaImage};
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("godseon-snap-auto-save-{nanos}"));
+        let state = CaptureState::default();
+        let img = RgbaImage::from_pixel(16, 10, Rgba([30, 120, 210, 255]));
+        let meta = state
+            .store_capture(img, "region", "Display 1")
+            .expect("store capture");
+        assert!(meta.saved_path.is_none());
+
+        for (seq, format, ext, magic) in [
+            (1, ImageFormatSetting::Png, "png", b"\x89PNG".as_slice()),
+            (2, ImageFormatSetting::Jpeg, "jpg", &[0xFF, 0xD8, 0xFF]),
+            (3, ImageFormatSetting::Webp, "webp", b"RIFF".as_slice()),
+        ] {
+            let settings = Settings {
+                filename_template: "Shot_{app}_{seq}".to_string(),
+                default_save_format: format,
+                jpeg_quality: 88,
+                ..Settings::default()
+            };
+            let saved = save_capture_to_dir(&state, &dir, &settings, &meta.source_name, seq)
+                .expect("auto save failed");
+            assert!(saved.ends_with(&format!("Shot_Display_1_{seq:04}.{ext}")));
+            let bytes = fs::read(&saved).expect("read saved file");
+            assert!(bytes.starts_with(magic));
+
+            let stored_path = state
+                .latest
+                .lock()
+                .expect("lock")
+                .as_ref()
+                .expect("latest")
+                .meta
+                .saved_path
+                .clone();
+            assert_eq!(stored_path, Some(saved));
+        }
+
+        let default_saved = save_capture_to_dir(
+            &state,
+            &dir,
+            &Settings::default(),
+            &meta.source_name,
+            1,
+        )
+        .expect("default template auto save failed");
+        let default_name = std::path::Path::new(&default_saved)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("saved filename");
+        assert!(default_name.starts_with("GodseonSnap_"));
+        assert!(default_name.ends_with(".png"));
+        let expected_default_len = "GodseonSnap_20261218_123524_123.png".len();
+        assert_eq!(default_name.len(), expected_default_len);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

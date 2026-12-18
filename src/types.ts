@@ -37,6 +37,7 @@ export interface SavedRegion {
 
 export interface Settings {
   copyAfterCapture: boolean;
+  saveAfterCapture: boolean;
   openEditorAfterCapture: boolean;
   includeWindowShadow: boolean;
   delaySeconds: number;
@@ -196,6 +197,7 @@ export interface CaptureMetadata {
   mode: string;
   sourceName: string;
   capturedAtMs: number;
+  savedPath: string | null;
 }
 
 export interface CountdownState {
