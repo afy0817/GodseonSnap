@@ -3,15 +3,19 @@
 
 ### 변경 사항 · What's New
 
-- **상단 헤더 `앱 정보` 버튼 및 앱 정보 모달 추가**
-  - 상단 헤더 `설정` 버튼 옆에 `앱 정보` 버튼을 추가해 현재 버전 · `MIT License` 배지 · 개발자(`GodSeon`, `@afy0817`) · 카피라이트 · 로컬 처리 개인정보 보호 안내 · 기술 스택(`Tauri 2` · `React 19` · `Rust` · `ONNX Runtime` · `FFmpeg`)을 한눈에 확인할 수 있도록 구성
-  - 모달 하단에 `GitHub 저장소` · `릴리즈 노트` · `버그 제보 · 제안` · `개인정보 처리방침` 바로가기 버튼 추가 (한국어 · 영어 UI 지원)
+- **캡처 후 자동 파일 저장 옵션 및 밀리초 파일명 템플릿(`{ms}`) 추가** (#1)
+  - 설정 `캡처 후 동작`에 `파일로 저장`(기본 꺼짐) 옵션을 추가해 스틸 캡처 직후 `파일 저장` 폴더 · 템플릿 · 포맷(PNG · JPEG · WebP) 설정으로 자동 저장 가능
+  - 파일명 템플릿에 3자리 밀리초 토큰 `{ms}`를 추가하고 기본 템플릿을 `GodseonSnap_{date}_{time}_{ms}`로 변경 (구 기본값 `GodseonSnap_{date}_{time}_{app}_{seq}`는 1회 자동 이관, 사용자 커스텀 템플릿 유지)
+- **녹화 완료 토스트 `폴더 열기` · `경로 복사` 클릭 시 즉시 닫힘** (#2)
+  - 우하단 녹화 완료 토스트에서 `폴더 열기` 또는 `경로 복사` 실행이 완료되면 5초 타이머를 기다리지 않고 토스트 창이 바로 닫히도록 개선
 
-- **Add `About` button and App Info modal in header**
-  - Added an `About` button next to `Settings` in the top header opening a centered modal with app version, `MIT License` badge, developer (`GodSeon`, `@afy0817`), copyright, local-only privacy summary, and core tech stack (`Tauri 2`, `React 19`, `Rust`, `ONNX Runtime`, `FFmpeg`)
-  - Added quick links to `GitHub Repository`, `Release Notes`, `Report Issue`, and `Privacy Policy` in both Korean and English
+- **Auto-save to file after capture & millisecond filename template (`{ms}`)** (#1)
+  - Added an independent `Save to file` option (off by default) under `After capture` settings, sharing the configured `Saving Files` directory, filename template, and image format (PNG / JPEG / WebP)
+  - Added a 3-digit millisecond token (`{ms}`) and updated the default filename template to `GodseonSnap_{date}_{time}_{ms}` (automatically migrates the previous default once while preserving custom templates)
+- **Close recording toast immediately on `Open Folder` or `Copy Path`** (#2)
+  - Automatically closes the bottom-right recording completion toast right after `Open Folder` or `Copy Path` finishes instead of waiting for the 5-second countdown
 
-**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v1.0.1...v__VERSION__
+**전체 변경 이력 · Full Changelog:** https://github.com/__REPO__/compare/v1.0.2...v__VERSION__
 
 ### 설치 파일 · Downloads
 
