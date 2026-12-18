@@ -22,7 +22,6 @@ import { CheckCircleIcon, CloseIcon, CopyIcon, FolderIcon } from "./Icons";
 export default function RecordingToast() {
   const t = useWindowMessages();
   const [payload, setPayload] = useState<RecordingFinishedPayload | null>(null);
-  const [copied, setCopied] = useState(false);
   const [paused, setPaused] = useState(false);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -31,6 +30,7 @@ export default function RecordingToast() {
     createToastTimerState(RECORDING_TOAST_DURATION_MS, false),
   );
   const closingRef = useRef(false);
+  const actionPendingRef = useRef(false);
 
   const syncProgressBar = useCallback((ratio: number) => {
     const bar = progressFillRef.current;
@@ -43,6 +43,20 @@ export default function RecordingToast() {
     closingRef.current = true;
     void invoke("close_recording_toast");
   }, []);
+
+  const runActionAndClose = useCallback(
+    async (action: () => Promise<unknown>) => {
+      if (closingRef.current || actionPendingRef.current) return;
+      actionPendingRef.current = true;
+      try {
+        await action();
+        closeToast();
+      } finally {
+        actionPendingRef.current = false;
+      }
+    },
+    [closeToast],
+  );
 
   const handleHoverEnter = useCallback(() => {
     timerStateRef.current = onToastHoverEnter(timerStateRef.current);
@@ -71,7 +85,6 @@ export default function RecordingToast() {
       setPaused(isHovered);
       syncProgressBar(1);
       setPayload(event.payload);
-      setCopied(false);
     });
     return () => {
       void unlistenPromise.then((unlisten) => unlisten());
@@ -95,7 +108,7 @@ export default function RecordingToast() {
       const tick = advanceToastTimer(timerStateRef.current, delta);
       timerStateRef.current = tick.state;
       syncProgressBar(tick.remainingRatio);
-      if (tick.shouldClose) {
+      if (tick.shouldClose && !actionPendingRef.current) {
         closeToast();
         return;
       }
@@ -149,7 +162,11 @@ export default function RecordingToast() {
           {fileName} · {formatElapsedTime(payload.durationMs)} · {formatFileSize(payload.fileSizeBytes)}
         </div>
         <div className="toast-actions">
-          <button type="button" className="chip-btn primary" onClick={() => void revealItemInDir(payload.path)}>
+          <button
+            type="button"
+            className="chip-btn primary"
+            onClick={() => void runActionAndClose(() => revealItemInDir(payload.path))}
+          >
             <FolderIcon size={13} />
             <span>{t.toast.openFolder}</span>
           </button>
@@ -157,11 +174,13 @@ export default function RecordingToast() {
             type="button"
             className="chip-btn"
             onClick={() =>
-              void invoke("copy_text_to_clipboard", { text: payload.path }).then(() => setCopied(true))
+              void runActionAndClose(() =>
+                invoke("copy_text_to_clipboard", { text: payload.path }),
+              )
             }
           >
             <CopyIcon size={13} />
-            <span>{copied ? t.toast.copied : t.toast.copyPath}</span>
+            <span>{t.toast.copyPath}</span>
           </button>
         </div>
         <div className="toast-progress-track" aria-hidden="true">

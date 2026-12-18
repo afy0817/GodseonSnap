@@ -81,7 +81,6 @@ export interface UiMessages {
     close: string;
     openFolder: string;
     copyPath: string;
-    copied: string;
   };
   transform: {
     resizeTitle: string;
@@ -413,7 +412,6 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       close: "닫기",
       openFolder: "폴더 열기",
       copyPath: "경로 복사",
-      copied: "복사됨",
     },
     transform: {
       resizeTitle: "이미지 리사이즈",
@@ -749,7 +747,6 @@ export const MESSAGES: Record<EffectiveLocale, UiMessages> = {
       close: "Close",
       openFolder: "Open Folder",
       copyPath: "Copy Path",
-      copied: "Copied",
     },
     transform: {
       resizeTitle: "Resize Image",
